@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { MotionProvider } from "./app/motion";
+import { prepareStartup } from "./app/startup";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/motion.css";
@@ -23,6 +24,8 @@ const rootElement = document.querySelector("#root");
 if (rootElement === null) {
   throw new Error("Missing application root element");
 }
+
+prepareStartup();
 
 createRoot(rootElement).render(
   <StrictMode>

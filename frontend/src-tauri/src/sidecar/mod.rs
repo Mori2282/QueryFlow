@@ -268,18 +268,12 @@ impl Runtime {
         source: Source,
         options: StartupOptions,
         session: BackendSession,
-        on_unavailable: impl FnOnce() + Send + 'static,
     ) -> std::io::Result<Self> {
         let (stop, receiver) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("queryflow-backend".into())
             .spawn(move || {
-                let outcome = supervise(&receiver, &source, &options, &session);
-                if let Err(failure) = outcome
-                    && failure != Failure::Cancelled
-                {
-                    on_unavailable();
-                }
+                let _ = supervise(&receiver, &source, &options, &session);
             })?;
         Ok(Self {
             stop,

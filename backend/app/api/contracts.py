@@ -80,6 +80,7 @@ class AppSettings(BaseModel):
     locale: Locale
     onboarding_completed: StrictBool
     appearance: Appearance
+    startup_effects: StrictBool
 
 
 class SettingsPatch(AppSettings):
@@ -87,6 +88,7 @@ class SettingsPatch(AppSettings):
     locale: Locale = Locale.RU
     onboarding_completed: StrictBool = False
     appearance: Appearance = DEFAULT_APPEARANCE
+    startup_effects: StrictBool = True
 
 
 class SystemInfo(BaseModel):

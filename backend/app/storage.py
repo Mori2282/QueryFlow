@@ -36,6 +36,7 @@ settings = Table(
     Column("locale", String, nullable=False),
     Column("onboarding_completed", Boolean, nullable=False),
     Column("appearance", Text),
+    Column("startup_effects", Boolean, nullable=False),
 )
 
 
@@ -47,6 +48,7 @@ def read_settings(connection: Connection) -> AppSettings:
         theme=row["theme"],
         locale=row["locale"],
         onboarding_completed=row["onboarding_completed"],
+        startup_effects=row["startup_effects"],
         appearance=(
             DEFAULT_APPEARANCE
             if row["appearance"] is None

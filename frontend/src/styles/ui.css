@@ -17,7 +17,7 @@ body {
 }
 
 :root:not([data-theme]) body {
-  background: var(--startup);
+  background: #14131b;
 }
 h1,
 h2,

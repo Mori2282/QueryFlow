@@ -5,6 +5,17 @@ pub(crate) const PERSISTED_STATE: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
 
+pub(crate) fn set_app_id(identifier: &str) {
+    let app_id: Vec<u16> = identifier.encode_utf16().chain([0]).collect();
+    // Explorer uses the same identifier on both shortcuts. Set it before any window exists.
+    let result = unsafe {
+        windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr())
+    };
+    if result < 0 {
+        eprintln!("QueryFlow could not assign its Windows taskbar identity");
+    }
+}
+
 pub(crate) fn restore(window: &WebviewWindow) -> tauri::Result<()> {
     window.restore_state(PERSISTED_STATE)?;
     if window.is_maximized()? {

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "QueryFlow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "io.github.mori2282.queryflow",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -18,6 +18,7 @@
         "height": 720,
         "minWidth": 1024,
         "minHeight": 680,
+        "backgroundColor": "#14131b",
         "resizable": true,
         "minimizable": true,
         "maximizable": true

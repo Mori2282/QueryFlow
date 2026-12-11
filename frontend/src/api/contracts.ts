@@ -5,6 +5,7 @@ export interface AppSettings {
   locale: Locale;
   onboarding_completed: boolean;
   appearance: Appearance;
+  startup_effects: boolean;
 }
 
 export interface Appearance {
@@ -51,6 +52,7 @@ export interface SettingsPatch {
   locale?: Locale;
   onboarding_completed?: boolean;
   appearance?: Appearance;
+  startup_effects?: boolean;
 }
 
 export type StorageStatus = "ready" | "unavailable";

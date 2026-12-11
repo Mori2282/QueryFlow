@@ -17,6 +17,7 @@ Rust запускает FastAPI на IPv4 loopback. Номер порта наз
 | `locale` | `ru`, `en` | `ru` |
 | `onboarding_completed` | JSON `true` или `false` | `false` |
 | `appearance` | [Appearance](#phase-2c--appearance) | Стандартный профиль Spatial Edition |
+| `startup_effects` | JSON `true` или `false` | `true` |
 
 Phase 2B использует `onboarding_completed` для выбора Welcome или Overview при запуске. Миграция `0002_onboarding` добавляет поле в единственную строку настроек с сохранением темы и языка. После выбора «Начать работу» Welcome обновляет только это поле через существующий PATCH.
 

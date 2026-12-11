@@ -17,6 +17,7 @@ pub(crate) struct AppSettings {
     pub(crate) locale: Locale,
     pub(crate) onboarding_completed: bool,
     pub(crate) appearance: Appearance,
+    pub(crate) startup_effects: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -117,6 +118,12 @@ pub(crate) struct SettingsPatch {
         deserialize_with = "present"
     )]
     pub(crate) appearance: Option<Appearance>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(crate) startup_effects: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

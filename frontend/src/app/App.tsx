@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
 import { defaultAppearance } from "../api/contracts";
-import { BrandMark } from "../components/Icon";
-import { Spinner } from "../components/ui";
 import { AppearanceStudio } from "./AppearanceStudio";
 import { appearanceStyle } from "./appearance";
 import { coreMessages } from "./core-labels";
@@ -13,6 +11,11 @@ import { SystemPage } from "./Pages";
 import { useRuntime, useSettings } from "./runtime";
 import { Settings } from "./Settings";
 import { Shell } from "./Shell";
+import {
+  dismissStartup,
+  rememberStartupPresentation,
+  updateStartupStatus,
+} from "./startup";
 import { Welcome } from "./Welcome";
 
 export function App() {
@@ -31,10 +34,18 @@ export function App() {
   const previous = useRef<typeof page | undefined>(undefined);
 
   useLayoutEffect(() => {
-    if (!initialized) return;
+    if (!initialized) {
+      updateStartupStatus(runtime.status === "ready" ? "settings" : "service");
+      return;
+    }
     document.documentElement.lang = locale;
     document.documentElement.dataset.theme = theme;
-  }, [initialized, locale, theme]);
+    dismissStartup();
+  }, [initialized, locale, theme, runtime.status]);
+
+  useLayoutEffect(() => {
+    if (settings.data) rememberStartupPresentation(settings.data);
+  }, [settings.data]);
 
   useLayoutEffect(() => {
     const { style } = document.documentElement;
@@ -52,18 +63,7 @@ export function App() {
     previous.current = page;
   }, [initialized, page]);
 
-  if (!initialized) {
-    return (
-      <div className="startup" role="status">
-        <BrandMark />
-        <span>QueryFlow</span>
-        <Spinner />
-        <span className="startup-caption">
-          {runtime.status === "ready" ? labels.loading : labels.connecting}
-        </span>
-      </div>
-    );
-  }
+  if (!initialized) return null;
 
   if (page === "welcome") {
     return (

@@ -154,12 +154,14 @@ function StudioForm({
   const [panel, setPanel] = useState<Panel>("color");
   const [theme, setTheme] = useState(current.theme);
   const [profile, setProfile] = useState(current.appearance);
+  const [startupEffects, setStartupEffects] = useState(current.startup_effects);
   const [hex, setHex] = useState(current.appearance.accent);
   const save = useSaveSettings();
   const ready = runtime === "ready";
   const valid = hexColor.test(hex);
   const changed =
     theme !== current.theme ||
+    startupEffects !== current.startup_effects ||
     !valid ||
     (Object.keys(profile) as (keyof Appearance)[]).some(
       (key) => profile[key] !== current.appearance[key],
@@ -175,17 +177,26 @@ function StudioForm({
     if (hexColor.test(value)) update("accent", value.toLowerCase());
   }
 
-  function replace(nextTheme: Theme, nextProfile: Appearance) {
+  function replace(
+    nextTheme: Theme,
+    nextProfile: Appearance,
+    nextStartup: boolean,
+  ) {
     setTheme(nextTheme);
     setProfile(nextProfile);
     setHex(nextProfile.accent);
+    setStartupEffects(nextStartup);
     save.reset();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (ready && changed && valid && !save.isPending) {
-      save.mutate({ theme, appearance: profile });
+      save.mutate({
+        theme,
+        appearance: profile,
+        startup_effects: startupEffects,
+      });
     }
   }
 
@@ -382,6 +393,17 @@ function StudioForm({
                   </label>
                 ))}
               </fieldset>
+              <label className="studio-toggle studio-startup-toggle">
+                <span>{content.startup}</span>
+                <input
+                  type="checkbox"
+                  checked={startupEffects}
+                  onChange={(event) => {
+                    setStartupEffects(event.currentTarget.checked);
+                    save.reset();
+                  }}
+                />
+              </label>
               <p className="studio-hint">{content.motionNote}</p>
             </div>
           )}
@@ -401,7 +423,7 @@ function StudioForm({
               variant="quiet"
               data-action="defaults"
               disabled={save.isPending}
-              onClick={() => replace("system", defaultAppearance)}
+              onClick={() => replace("system", defaultAppearance, true)}
             >
               {content.defaults}
             </Button>
@@ -409,7 +431,13 @@ function StudioForm({
               variant="quiet"
               data-action="discard"
               disabled={!changed || save.isPending}
-              onClick={() => replace(current.theme, current.appearance)}
+              onClick={() =>
+                replace(
+                  current.theme,
+                  current.appearance,
+                  current.startup_effects,
+                )
+              }
             >
               {content.discard}
             </Button>

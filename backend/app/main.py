@@ -122,7 +122,13 @@ def create_app(*, token: str, port: int, data_dir: Path, app_version: str) -> Fa
         request: Request, error: RequestValidationError
     ) -> Response:
         # Report known fields only. Validation exceptions can contain raw input.
-        known = {"theme", "locale", "onboarding_completed", "appearance"}
+        known = {
+            "theme",
+            "locale",
+            "onboarding_completed",
+            "appearance",
+            "startup_effects",
+        }
         invalid = {
             entry["loc"][1]
             for entry in error.errors()

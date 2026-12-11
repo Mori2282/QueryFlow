@@ -42,6 +42,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
             "locale": "ru",
             "onboarding_completed": False,
             "appearance": DEFAULT_PROFILE,
+            "startup_effects": True,
         }
         assert UUID(first.headers["X-Request-ID"]) != UUID(info.headers["X-Request-ID"])
         patch = api.patch(SETTINGS, json={"locale": "en"})
@@ -51,6 +52,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
             "locale": "en",
             "onboarding_completed": False,
             "appearance": DEFAULT_PROFILE,
+            "startup_effects": True,
         }
         assert api.patch(SETTINGS, json={"onboarding_completed": True}).json()[
             "onboarding_completed"
@@ -60,6 +62,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
             "locale": "en",
             "onboarding_completed": True,
             "appearance": DEFAULT_PROFILE,
+            "startup_effects": True,
         }
         assert api.patch(SETTINGS, json={"theme": "dark"}).json() == expected
         assert api.patch(SETTINGS, json={}).json() == expected
@@ -68,7 +71,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
     with closing(sqlite3.connect(tmp_path / "queryflow.sqlite3")) as connection:
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchall() == [("0003_appearance",)]
+        ).fetchall() == [("0004_startup_effects",)]
         assert connection.execute(
             "SELECT theme, locale, onboarding_completed FROM app_settings"
         ).fetchall() == [("dark", "en", 1)]
@@ -92,6 +95,7 @@ def test_onboarding_migration_preserves_existing_preferences(tmp_path: Path) -> 
         "locale": "en",
         "onboarding_completed": False,
         "appearance": DEFAULT_PROFILE,
+        "startup_effects": True,
     }
     store.close()
     assert len(list(tmp_path.glob("queryflow-before-migration-*.sqlite3"))) == 1
@@ -105,6 +109,8 @@ def test_onboarding_migration_preserves_existing_preferences(tmp_path: Path) -> 
         {"unexpected-secret-field": True},
         {"onboarding_completed": "true"},
         {"appearance": None},
+        {"startup_effects": "false"},
+        {"startup_effects": None},
         {"appearance": {"accent": "#ffeeff"}},
         {"appearance": {**DEFAULT_PROFILE, "accent": "secret-value"}},
         {"appearance": {**DEFAULT_PROFILE, "opacity": 75}},
@@ -129,6 +135,7 @@ def test_invalid_patch_is_sanitized(tmp_path: Path, patch: dict[str, object]) ->
             "locale": "ru",
             "onboarding_completed": False,
             "appearance": DEFAULT_PROFILE,
+            "startup_effects": True,
         }
 
 
@@ -184,7 +191,7 @@ def test_failed_upgrade_rolls_back_ddl_and_preserves_backup(
         with closing(sqlite3.connect(path)) as connection:
             assert connection.execute(
                 "SELECT version_num FROM alembic_version"
-            ).fetchone() == ("0003_appearance",)
+            ).fetchone() == ("0004_startup_effects",)
             assert (
                 connection.execute(
                     "SELECT name FROM sqlite_schema WHERE name = 'partial'"
@@ -237,6 +244,7 @@ def test_appearance_migration_and_save_preserve_existing_preferences(
             "locale": "en",
             "onboarding_completed": True,
             "appearance": DEFAULT_PROFILE,
+            "startup_effects": True,
         }
         saved = api.patch(SETTINGS, json={"theme": "light", "appearance": profile})
         assert saved.status_code == 200
@@ -245,6 +253,7 @@ def test_appearance_migration_and_save_preserve_existing_preferences(
             "locale": "en",
             "onboarding_completed": True,
             "appearance": {**profile, "accent": "#79c9a6"},
+            "startup_effects": True,
         }
         assert saved.json() == expected
 
@@ -274,3 +283,36 @@ def test_corrupt_appearance_data_is_preserved(tmp_path: Path) -> None:
         assert connection.execute("SELECT appearance FROM app_settings").fetchone() == (
             "invalid profile",
         )
+
+
+def test_startup_effects_migration_preserves_existing_appearance(
+    tmp_path: Path,
+) -> None:
+    store = SettingsStore(tmp_path)
+    config = Config()
+    config.set_main_option(
+        "script_location", str(Path(__file__).parents[1] / "app" / "migrations")
+    )
+    with store.engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0003_appearance")
+        connection.exec_driver_sql(
+            "UPDATE app_settings SET theme = 'dark', appearance = ?",
+            (
+                DEFAULT_APPEARANCE.model_copy(
+                    update={"accent": "#123456"}
+                ).model_dump_json(),
+            ),
+        )
+    store.close()
+    with client(tmp_path) as api:
+        original = api.get(SETTINGS).json()
+        assert original["theme"] == "dark"
+        assert original["appearance"]["accent"] == "#123456"
+        assert original["startup_effects"] is True
+        assert api.patch(SETTINGS, json={"startup_effects": False}).json() == {
+            **original,
+            "startup_effects": False,
+        }
+    with client(tmp_path) as api:
+        assert api.get(SETTINGS).json()["startup_effects"] is False

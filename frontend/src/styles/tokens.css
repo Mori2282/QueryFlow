@@ -25,7 +25,6 @@
   --danger: light-dark(#9a3150, #f6a8bb);
   --shadow: light-dark(#24203930, #000000a6);
   --scrim: light-dark(#27233452, #030307b0);
-  --startup: #24232b;
   --glass-edge: light-dark(#fffc, #eee3ff1e);
   --glass-blur: 14px;
   --glass-shadow: 0 16px 38px -27px var(--shadow);

@@ -1,5 +1,12 @@
 # История изменений
 
+## 0.2.0 — Desktop Product Experience
+
+- Добавлена заставка Liquid Infinity с двумя палитрами, переливами по силуэту стекла и переходом по готовности приложения.
+- Заставка учитывает системный reduced motion. Оформление запуска можно отключить в Appearance Studio.
+- Новый SVG и многоразмерный ICO используются в интерфейсах Windows. Ярлыки NSIS и запущенное окно используют одну идентичность для группировки на панели задач.
+- Windows x64 установщик собирается из существующих PyInstaller, Tauri externalBin и NSIS.
+
 ## Phase 2C — Appearance Studio
 
 - Добавлены студия оформления Spatial Edition и интерактивный предпросмотр в Obsidian Glass, Moonstone Glass и системной теме.

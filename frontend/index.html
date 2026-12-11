@@ -4,8 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>QueryFlow</title>
+    <link rel="stylesheet" href="/src/styles/startup.css" />
   </head>
   <body>
+    <div id="startup" class="startup-screen">
+      <div class="startup-composition">
+        <div class="startup-stage" aria-hidden="true">
+          <div class="startup-halo"></div>
+          <div class="startup-crystal">
+            <div class="startup-object"></div>
+            <div class="startup-refraction"><i></i></div>
+          </div>
+        </div>
+        <div class="startup-wordmark">
+          <span>QueryFlow</span>
+          <p>Intelligence in every interaction.</p>
+        </div>
+        <p class="startup-caption" role="status">Запуск локального сервиса</p>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

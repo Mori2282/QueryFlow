@@ -39,7 +39,7 @@ fn server(
 fn get_settings_is_authorized_and_decodes_contract() {
     let (port, worker) = server(
         "200 OK",
-        r##"{"theme":"system","locale":"ru","onboarding_completed":false,
+        r##"{"theme":"system","locale":"ru","onboarding_completed":false,"startup_effects":true,
              "appearance":{"accent":"#a58aff","opacity":86,"glass":60,"blur":14,
              "glow":50,"radius":18,"density":"comfortable","motion":"balanced","speed":100,
              "ambient":true,"spotlight":true,"parallax":true,"page_transitions":true}}"##,
@@ -147,6 +147,7 @@ fn ipc_update_validates_the_typed_patch() {
         r#"{"patch":{"theme":null}}"#,
         r#"{"patch":{"locale":"invalid"}}"#,
         r#"{"patch":{"appearance":null}}"#,
+        r#"{"patch":{"startup_effects":null}}"#,
         r##"{"patch":{"appearance":{"accent":"#ffcc11"}}}"##,
         r#"{"patch":{"arbitrary":1}}"#,
         r#"{}"#,

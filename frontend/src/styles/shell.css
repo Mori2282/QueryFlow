@@ -16,28 +16,6 @@
   box-shadow: var(--inset-highlight);
 }
 
-.startup {
-  color: var(--pearl);
-  height: 100%;
-  display: grid;
-  grid-template-columns: auto auto auto;
-  align-content: center;
-  justify-content: center;
-  align-items: center;
-  gap: var(--space-3);
-  font-weight: 650;
-}
-:where(.startup) .brand-mark {
-  color: var(--amethyst-dark);
-}
-.startup-caption {
-  grid-column: 1 / -1;
-  text-align: center;
-  color: var(--silver-mist);
-  font-size: var(--type-caption);
-  font-weight: 480;
-}
-
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);

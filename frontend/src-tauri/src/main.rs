@@ -12,6 +12,10 @@ mod window;
 use tauri::Manager;
 
 fn main() -> tauri::Result<()> {
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    window::set_app_id(&context.config().identifier);
+
     let builder = tauri::Builder::default()
         .manage(backend::BackendSession::default())
         .invoke_handler(tauri::generate_handler![
@@ -38,7 +42,6 @@ fn main() -> tauri::Result<()> {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window::restore(&window);
             }
-            let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
             #[cfg(debug_assertions)]
             let (source, data_dir) = (
@@ -55,28 +58,19 @@ fn main() -> tauri::Result<()> {
                 app_version: app.package_info().version.to_string(),
             };
             let session = app.state::<backend::BackendSession>().inner().clone();
-            let runtime = sidecar::Runtime::start(source, options, session, move || {
-                let main_thread_handle = handle.clone();
-                let _ = handle.run_on_main_thread(move || {
-                    if let Some(window) = main_thread_handle.get_webview_window("main") {
-                        let _ = window.set_title("QueryFlow — Backend unavailable");
-                    }
-                });
-            })?;
+            let runtime = sidecar::Runtime::start(source, options, session)?;
             app.manage(runtime);
             Ok(())
         });
 
-    builder
-        .build(tauri::generate_context!())?
-        .run(|app, event| {
-            #[cfg(windows)]
-            if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<sidecar::Runtime>().shutdown();
-            }
-            #[cfg(not(windows))]
-            let _ = (app, event);
-        });
+    builder.build(context)?.run(|app, event| {
+        #[cfg(windows)]
+        if matches!(event, tauri::RunEvent::Exit) {
+            app.state::<sidecar::Runtime>().shutdown();
+        }
+        #[cfg(not(windows))]
+        let _ = (app, event);
+    });
     Ok(())
 }
 
