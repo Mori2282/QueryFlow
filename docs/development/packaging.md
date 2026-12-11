@@ -45,7 +45,7 @@ SQLite и файл геометрии окна находятся в катал�
 
 ## Проверка установленного приложения
 
-Из `frontend/` запустите `node --test tests/packaged-startup.test.mjs`, затем откройте установленное приложение из процесса с переменной `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-address=127.0.0.1 --remote-debugging-port=9231'`. Используйте отдельную тестовую среду. Обычный запуск не требует DevTools или Node.js. Переменная `QUERYFLOW_QA_PACKAGED_MODE` выбирает `welcome`, `overview`, `toggle`, `disabled`, `reduced`, `slow`, `failure` или `record`. Режим записи захватывает кадры из WebView2 установленного приложения.
+Из `frontend/` запустите `node --test tests/packaged-startup.test.mjs`, затем откройте установленное приложение из процесса с переменной `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-address=127.0.0.1 --remote-debugging-port=9231'`. Используйте отдельную тестовую среду. Обычный запуск не требует DevTools или Node.js. Переменная `QUERYFLOW_QA_PACKAGED_MODE` выбирает `welcome`, `overview`, `toggle`, `disabled`, `reduced`, `slow`, `failure`, `optics` или `record`. `optics` проверяет три положения источника и синхронизацию свечения. `record` сохраняет кадр и видео из WebView2 в `docs/screenshots/living-glass/`. Для каждой палитры сохраните тему, закройте тестовое приложение и начните запись следующего запуска.
 
 ## Устройство упаковки
 
