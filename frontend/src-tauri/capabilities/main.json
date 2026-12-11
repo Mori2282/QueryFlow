@@ -1,0 +1,9 @@
+{
+  "identifier": "main",
+  "windows": ["main"],
+  "permissions": [
+    "allow-get-system-info",
+    "allow-get-settings",
+    "allow-update-settings"
+  ]
+}

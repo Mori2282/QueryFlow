@@ -1,0 +1,298 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--text);
+  font: var(--type-body) / 1.55 var(--font-ui);
+}
+
+:root:not([data-theme]) body {
+  background: var(--startup);
+}
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+button,
+select {
+  font: inherit;
+}
+button:enabled,
+select:enabled,
+summary {
+  cursor: pointer;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+svg {
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
+  flex: 0 0 auto;
+}
+code {
+  font: 500 var(--type-mono) / 1.5 var(--font-mono);
+}
+::selection {
+  color: var(--text);
+  background: var(--accent-wash);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.button,
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-height);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-3);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 610;
+  font-size: var(--type-label);
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.button:where(:not(:disabled):hover),
+.icon-button:where(:enabled:hover) {
+  background: var(--surface-raised);
+  border-color: var(--active-line);
+}
+.button:where(:not(:disabled):active),
+.icon-button:where(:enabled:active) {
+  transform: scale(var(--press-scale));
+}
+.button:where(:disabled),
+.icon-button:where(:disabled) {
+  opacity: 0.63;
+}
+.button svg {
+  inline-size: 17px;
+  block-size: 17px;
+}
+.button--primary {
+  color: var(--button-text);
+  background: var(--button-face);
+  border-color: transparent;
+  box-shadow:
+    var(--inset-highlight),
+    0 8px 18px -8px var(--shadow);
+}
+.button--primary:where(:not(:disabled):hover) {
+  background: var(--button-highlight);
+  box-shadow: 0 4px 20px -7px var(--glow);
+}
+.button--quiet,
+.icon-button {
+  background: transparent;
+  border-color: transparent;
+}
+.icon-button {
+  inline-size: var(--control-height);
+  padding: 0;
+}
+
+.card {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--glass-shadow);
+}
+.card--glass {
+  background: var(--frosted-light), var(--surface-glass);
+  box-shadow: var(--inset-highlight), var(--glass-shadow);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--space-2);
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: var(--type-caption);
+  font-weight: 620;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.badge--ready {
+  color: var(--ok);
+}
+.badge--connecting {
+  color: var(--warn);
+}
+.badge--unavailable {
+  color: var(--text-muted);
+}
+.badge--error {
+  color: var(--danger);
+}
+.status-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.spinner {
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  animation: spin calc(850ms * var(--motion-intensity)) linear infinite;
+}
+.skeleton {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+}
+.skeleton span {
+  inline-size: min(80%, 300px);
+  block-size: 12px;
+  background: var(--surface-raised);
+  border-radius: var(--radius-pill);
+}
+.skeleton span:last-child {
+  inline-size: min(60%, 225px);
+}
+.error-state {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  color: var(--danger);
+  border-inline-start: 2px solid;
+  padding: var(--space-3);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: var(--radius-control);
+}
+
+.dialog {
+  color: var(--text);
+  background: var(--frosted-light), var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-feature);
+  padding: 0;
+  inline-size: min(440px, calc(100vw - 48px));
+  max-block-size: calc(100% - 48px);
+  box-shadow: var(--inset-highlight), var(--elevated-shadow);
+}
+
+.dialog[open] {
+  animation: arrive var(--duration-normal) var(--ease-enter) both;
+}
+.dialog::backdrop {
+  background: var(--scrim);
+}
+.dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-4) var(--space-6);
+  border-block-end: 1px solid var(--line);
+}
+.dialog-header h2 {
+  font-size: var(--type-section);
+}
+.dialog-content,
+.dialog fieldset {
+  display: grid;
+  gap: var(--space-4);
+}
+.dialog-content {
+  padding: var(--space-6);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+}
+.field {
+  display: grid;
+  gap: var(--space-2);
+  font-weight: 580;
+  font-size: var(--type-label);
+}
+.field select {
+  min-block-size: 42px;
+  min-inline-size: 0;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text);
+  padding: 0 var(--space-3);
+}
+.field select:where(:enabled:hover) {
+  border-color: var(--accent);
+}
+.field select:disabled {
+  opacity: 0.7;
+}
+
+.toast-region {
+  position: fixed;
+  inset-inline-end: var(--space-6);
+  inset-block-end: var(--space-6);
+  z-index: var(--layer-notice);
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--line-control);
+  background: var(--surface);
+  box-shadow: var(--elevated-shadow);
+  animation: arrive var(--duration-normal) var(--ease-enter) both;
+}
+.toast svg {
+  color: var(--ok);
+}
+
+@media (forced-colors: active) {
+  .badge,
+  .status-dot,
+  .button,
+  .card,
+  .icon-button,
+  .appearance-card {
+    border: 1px solid ButtonText;
+  }
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}

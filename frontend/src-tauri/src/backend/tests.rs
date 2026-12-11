@@ -1,0 +1,149 @@
+use super::*;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::thread;
+
+fn server(
+    status: &'static str,
+    body: &'static str,
+    delay: Duration,
+) -> (u16, thread::JoinHandle<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let worker = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = BufReader::new(&socket);
+        let mut head = String::new();
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                break;
+            }
+            head.push_str(&line);
+        }
+        thread::sleep(delay);
+        let _ = write!(
+            socket,
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        head
+    });
+    (port, worker)
+}
+
+#[test]
+fn get_settings_is_authorized_and_decodes_contract() {
+    let (port, worker) = server(
+        "200 OK",
+        r#"{"theme":"system","locale":"ru","onboarding_completed":false}"#,
+        Duration::ZERO,
+    );
+    let result = BackendClient::new(port, "test-token")
+        .unwrap()
+        .settings()
+        .unwrap();
+    assert_eq!(serde_json::to_value(result).unwrap()["locale"], "ru");
+    let request = worker.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with("get /api/v1/settings http/1.1"));
+    assert!(request.contains("authorization: bearer test-token"));
+    assert!(!request.contains("origin:"));
+}
+
+#[test]
+fn missing_listener_is_unavailable() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let error = BackendClient::new(port, "test-token")
+        .unwrap()
+        .settings()
+        .unwrap_err();
+    assert_eq!(error.code, "backend_unavailable");
+    assert!(error.retryable);
+    assert!(Uuid::parse_str(&error.request_id).is_ok());
+}
+
+#[test]
+fn a_stalled_response_has_a_timeout() {
+    let (port, worker) = server("200 OK", r#"{"status":"ok"}"#, Duration::from_millis(220));
+    let error = BackendClient::new(port, "test-token")
+        .unwrap()
+        .health(Duration::from_millis(60))
+        .unwrap_err();
+    assert_eq!(error.code, "backend_timeout");
+    worker.join().unwrap();
+}
+
+#[test]
+fn invalid_payload_is_not_returned_to_the_webview() {
+    let (port, worker) = server("200 OK", "injected test value", Duration::ZERO);
+    let error = BackendClient::new(port, "test-token")
+        .unwrap()
+        .settings()
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_backend_response");
+    assert!(!error.message.contains("injected test value"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn server_authorization_error_retains_request_id() {
+    let (port, worker) = server(
+        "401 Unauthorized",
+        r#"{"code":"unauthorized","message":"Unauthorized","details":[],"request_id":"request-1","retryable":false}"#,
+        Duration::ZERO,
+    );
+    let error = BackendClient::new(port, "test-token")
+        .unwrap()
+        .settings()
+        .unwrap_err();
+    assert_eq!(error.code, "unauthorized");
+    assert_eq!(error.request_id, "request-1");
+    assert!(!error.retryable);
+    worker.join().unwrap();
+}
+
+#[test]
+fn ipc_session_rejects_unavailable_and_concurrent_operations() {
+    let session = BackendSession::default();
+    let result = tauri::async_runtime::block_on(session.execute(|client| client.settings()));
+    assert_eq!(result.unwrap_err().code, "backend_unavailable");
+    session.set_client(Some(BackendClient::new(1, "test-token").unwrap()));
+    session.busy.store(true, Ordering::Release);
+    let result = tauri::async_runtime::block_on(session.execute(|client| client.settings()));
+    assert_eq!(result.unwrap_err().code, "backend_busy");
+}
+
+#[test]
+fn ipc_session_reports_startup_failure_without_request_retry() {
+    let session = BackendSession::default();
+    session.set_startup_failure(
+        "backend_startup_failed",
+        "The local backend could not start.",
+    );
+    let error =
+        tauri::async_runtime::block_on(session.execute(|client| client.system_info())).unwrap_err();
+    assert_eq!(error.code, "backend_startup_failed");
+    assert!(!error.retryable);
+}
+
+#[test]
+fn ipc_update_validates_the_typed_patch() {
+    let patch: SettingsUpdate = serde_json::from_str(r#"{"patch":{"theme":"dark"}}"#).unwrap();
+    assert_eq!(
+        serde_json::to_value(patch.patch).unwrap(),
+        serde_json::json!({"theme":"dark"})
+    );
+    for invalid in [
+        r#"{"patch":{"theme":null}}"#,
+        r#"{"patch":{"locale":"invalid"}}"#,
+        r#"{"patch":{"arbitrary":1}}"#,
+        r#"{}"#,
+    ] {
+        assert!(serde_json::from_str::<SettingsUpdate>(invalid).is_err());
+    }
+}

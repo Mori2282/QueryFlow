@@ -1,0 +1,9 @@
+fn main() {
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "get_system_info",
+        "get_settings",
+        "update_settings",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("failed to build QueryFlow Tauri metadata");
+}

@@ -1,0 +1,249 @@
+mod contracts;
+
+use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use reqwest::blocking::{Client, RequestBuilder};
+use reqwest::redirect::Policy;
+use serde::de::DeserializeOwned;
+use tauri::State;
+use uuid::Uuid;
+
+use self::contracts::HealthResponse;
+pub(crate) use self::contracts::{AppSettings, ErrorResponse, SettingsPatch, SystemInfo};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_RESPONSE: u64 = 8192;
+
+#[derive(Clone)]
+pub(crate) struct BackendClient {
+    http: Client,
+    origin: String,
+    token: Arc<str>,
+}
+
+impl BackendClient {
+    pub(crate) fn new(port: u16, token: &str) -> Result<Self, ErrorResponse> {
+        let http = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .http1_only()
+            .timeout(REQUEST_TIMEOUT)
+            .build()
+            .map_err(network_error)?;
+        Ok(Self {
+            http,
+            origin: format!("http://127.0.0.1:{port}"),
+            token: Arc::from(token),
+        })
+    }
+
+    pub(crate) fn health(&self, timeout: Duration) -> Result<(), ErrorResponse> {
+        let health: HealthResponse = self.send(
+            self.http
+                .get(format!("{}/health", self.origin))
+                .timeout(timeout),
+        )?;
+        if health.status == "ok" {
+            Ok(())
+        } else {
+            Err(invalid_response())
+        }
+    }
+
+    fn system_info(&self) -> Result<SystemInfo, ErrorResponse> {
+        self.send(self.http.get(format!("{}/api/v1/system/info", self.origin)))
+    }
+
+    fn settings(&self) -> Result<AppSettings, ErrorResponse> {
+        self.send(self.http.get(format!("{}/api/v1/settings", self.origin)))
+    }
+
+    fn update(&self, patch: &SettingsPatch) -> Result<AppSettings, ErrorResponse> {
+        self.send(
+            self.http
+                .patch(format!("{}/api/v1/settings", self.origin))
+                .json(patch),
+        )
+    }
+
+    fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ErrorResponse> {
+        let response = request
+            .bearer_auth(&self.token)
+            .send()
+            .map_err(network_error)?;
+        let success = response.status().is_success();
+        let mut body = Vec::new();
+        response
+            .take(MAX_RESPONSE + 1)
+            .read_to_end(&mut body)
+            .map_err(read_error)?;
+        if body.len() as u64 > MAX_RESPONSE {
+            return Err(invalid_response());
+        }
+        if success {
+            serde_json::from_slice(&body).map_err(|_| invalid_response())
+        } else {
+            Err(serde_json::from_slice(&body).unwrap_or_else(|_| invalid_response()))
+        }
+    }
+}
+
+fn network_error(error: reqwest::Error) -> ErrorResponse {
+    if error.is_timeout() {
+        local_error("backend_timeout", "The backend request timed out.", true)
+    } else {
+        unavailable()
+    }
+}
+
+fn read_error(error: io::Error) -> ErrorResponse {
+    if error.kind() == io::ErrorKind::TimedOut {
+        return local_error("backend_timeout", "The backend request timed out.", true);
+    }
+    if let Some(source) = error
+        .into_inner()
+        .and_then(|source| source.downcast::<reqwest::Error>().ok())
+    {
+        return network_error(*source);
+    }
+    invalid_response()
+}
+
+fn local_error(code: &str, message: &str, retryable: bool) -> ErrorResponse {
+    ErrorResponse {
+        code: code.into(),
+        message: message.into(),
+        details: Vec::new(),
+        request_id: Uuid::new_v4().to_string(),
+        retryable,
+    }
+}
+
+fn invalid_response() -> ErrorResponse {
+    local_error(
+        "invalid_backend_response",
+        "The backend response was invalid.",
+        false,
+    )
+}
+
+fn unavailable() -> ErrorResponse {
+    local_error(
+        "backend_unavailable",
+        "The local backend is unavailable.",
+        true,
+    )
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct BackendSession {
+    connection: Arc<Mutex<Connection>>,
+    busy: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+enum Connection {
+    #[default]
+    Disconnected,
+    Ready(BackendClient),
+    StartupFailure {
+        code: &'static str,
+        message: &'static str,
+    },
+}
+
+impl BackendSession {
+    pub(crate) fn set_client(&self, client: Option<BackendClient>) {
+        *self
+            .connection
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) =
+            client.map_or(Connection::Disconnected, Connection::Ready);
+    }
+
+    pub(crate) fn set_startup_failure(&self, code: &'static str, message: &'static str) {
+        *self
+            .connection
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) =
+            Connection::StartupFailure { code, message };
+    }
+
+    async fn execute<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(BackendClient) -> Result<T, ErrorResponse> + Send + 'static,
+    ) -> Result<T, ErrorResponse> {
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return Err(local_error(
+                "backend_busy",
+                "Another backend request is in progress.",
+                true,
+            ));
+        }
+        let permit = BusyPermit(Arc::clone(&self.busy));
+        let session = Arc::clone(&self.connection);
+        tauri::async_runtime::spawn_blocking(move || {
+            let _permit = permit;
+            let client = match &*session.lock().unwrap_or_else(|error| error.into_inner()) {
+                Connection::Ready(client) => client.clone(),
+                Connection::Disconnected => return Err(unavailable()),
+                Connection::StartupFailure { code, message } => {
+                    return Err(local_error(code, message, false));
+                }
+            };
+            operation(client)
+        })
+        .await
+        .map_err(|_| unavailable())?
+    }
+}
+
+struct BusyPermit(Arc<AtomicBool>);
+
+impl Drop for BusyPermit {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn get_system_info(
+    backend: State<'_, BackendSession>,
+) -> Result<SystemInfo, ErrorResponse> {
+    backend.execute(|client| client.system_info()).await
+}
+
+#[tauri::command]
+pub(crate) async fn get_settings(
+    backend: State<'_, BackendSession>,
+) -> Result<AppSettings, ErrorResponse> {
+    backend.execute(|client| client.settings()).await
+}
+
+#[tauri::command]
+pub(crate) async fn update_settings(
+    backend: State<'_, BackendSession>,
+    patch: tauri::ipc::Request<'_>,
+) -> Result<AppSettings, ErrorResponse> {
+    // Validate the IPC payload explicitly to return the same typed error for malformed arguments.
+    let update: SettingsUpdate = match patch.body() {
+        tauri::ipc::InvokeBody::Json(body) => serde_json::from_value(body.clone()),
+        tauri::ipc::InvokeBody::Raw(body) => serde_json::from_slice(body),
+    }
+    .map_err(|_| local_error("validation_error", "The settings update is invalid.", false))?;
+    backend
+        .execute(move |client| client.update(&update.patch))
+        .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsUpdate {
+    patch: SettingsPatch,
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,117 @@
+:root {
+  color-scheme: light dark;
+  --obsidian: #08080b;
+  --carbon: #111116;
+  --smoke: #202027;
+  --porcelain: #f5f5f7;
+  --pearl: #ffffff;
+  --silver-mist: #e7e7ed;
+  --amethyst-dark: #a58aff;
+  --amethyst-light: #7954d8;
+
+  --canvas: light-dark(var(--porcelain), var(--obsidian));
+  --surface: light-dark(var(--pearl), var(--carbon));
+  --surface-raised: light-dark(var(--silver-mist), var(--smoke));
+  --surface-glass: light-dark(#ffffffc9, #1a1a21d9);
+  --text: light-dark(#1d1d23, #f3f2f7);
+  --text-muted: light-dark(#53535e, #b6b4c3);
+  --text-soft: light-dark(#655f6d, #9a96aa);
+  --line: light-dark(#26213425, #d5cced24);
+  --line-control: light-dark(#6f687c, #898297);
+  --active-line: light-dark(#7954d880, #a58aff90);
+  --accent: light-dark(#6342b4, #c9b8ff);
+  --accent-strong: light-dark(var(--amethyst-light), var(--amethyst-dark));
+  --button-face: light-dark(#25232d, #eeeaf6);
+  --button-highlight: light-dark(#403654, #ffffff);
+  --button-text: light-dark(var(--pearl), #1c1824);
+  --accent-wash: light-dark(#7954d815, #a58aff1b);
+  --glow: light-dark(#a78cdb38, #8160d940);
+  --ok: light-dark(#226048, #a1e2c4);
+  --warn: light-dark(#79501f, #f5c992);
+  --danger: light-dark(#9a3150, #f6a8bb);
+  --shadow: light-dark(#24203930, #000000a6);
+  --scrim: light-dark(#27233452, #030307b0);
+  --startup: #24232b;
+  --glass-edge: light-dark(#fffc, #eee3ff1e);
+  --glass-blur: 14px;
+  --glass-shadow: 0 16px 38px -27px var(--shadow);
+  --floating-shadow:
+    0 16px 36px -24px var(--shadow), 0 2px 6px -4px var(--shadow);
+  --elevated-shadow:
+    0 28px 84px -28px var(--shadow), 0 4px 20px -9px var(--shadow);
+  --inset-highlight: inset 0 1px var(--glass-edge);
+  --base-light: radial-gradient(
+    ellipse at 86% 9%,
+    light-dark(#fff, #1b1924) 0%,
+    transparent 57%
+  );
+  --frosted-light: linear-gradient(
+    147deg,
+    light-dark(#fff, #26252f) -10%,
+    transparent 68%
+  );
+  --hero-light: radial-gradient(
+    ellipse at 79% 31%,
+    light-dark(#edeaf5, #29243b) 0%,
+    transparent 58%
+  );
+  --hero-material: linear-gradient(
+    151deg,
+    light-dark(#fff, #1c1b22) 0%,
+    var(--surface) 44%,
+    light-dark(#e8e7ee, #0d0d13) 100%
+  );
+  --optical-asset: url("/spatial/optical-moonstone.webp");
+  --optical-floor: light-dark(#5d536452, #000a);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --radius-control: 11px;
+  --radius-panel: 18px;
+  --radius-feature: 25px;
+  --radius-pill: 100px;
+  --sidebar-width: 206px;
+  --sidebar-compact: 62px;
+  --shell-inset: 13px;
+  --topbar-height: 51px;
+  --control-height: 38px;
+  --icon-size: 19px;
+  --page-max: 1456px;
+  --layer-notice: 4;
+  --layer-skip: 5;
+
+  --font-ui: "Inter Variable", "Segoe UI Variable", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", Consolas, monospace;
+  --type-display: clamp(42px, 5.2vw, 75px);
+  --type-page: clamp(28px, 2.7vw, 41px);
+  --type-section: 17px;
+  --type-card: 15px;
+  --type-body: 14px;
+  --type-secondary: 13px;
+  --type-caption: 12px;
+  --type-label: 13px;
+  --type-mono: 13px;
+  --muted-opacity: 0.83;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --optical-asset: url("/spatial/optical-obsidian.webp");
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --optical-asset: url("/spatial/optical-obsidian.webp");
+  }
+}
