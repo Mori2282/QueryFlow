@@ -16,6 +16,35 @@ pub(crate) struct AppSettings {
     pub(crate) theme: Theme,
     pub(crate) locale: Locale,
     pub(crate) onboarding_completed: bool,
+    pub(crate) appearance: Appearance,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Appearance {
+    pub(crate) accent: String,
+    pub(crate) opacity: i64,
+    pub(crate) glass: i64,
+    pub(crate) blur: i64,
+    pub(crate) glow: i64,
+    pub(crate) radius: i64,
+    pub(crate) density: Density,
+    pub(crate) motion: MotionMode,
+    pub(crate) speed: i64,
+    pub(crate) ambient: bool,
+    pub(crate) spotlight: bool,
+    pub(crate) parallax: bool,
+    pub(crate) page_transitions: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum Density {
+    #[serde(rename = "compact")]
+    Compact,
+    #[serde(rename = "comfortable")]
+    Comfortable,
+    #[serde(rename = "spacious")]
+    Spacious,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -50,6 +79,18 @@ pub(crate) enum Locale {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum MotionMode {
+    #[serde(rename = "static")]
+    Static,
+    #[serde(rename = "subtle")]
+    Subtle,
+    #[serde(rename = "balanced")]
+    Balanced,
+    #[serde(rename = "cinematic")]
+    Cinematic,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SettingsPatch {
     #[serde(
@@ -70,6 +111,12 @@ pub(crate) struct SettingsPatch {
         deserialize_with = "present"
     )]
     pub(crate) onboarding_completed: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(crate) appearance: Option<Appearance>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

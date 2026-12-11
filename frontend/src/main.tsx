@@ -9,6 +9,7 @@ import "./styles/motion.css";
 import "./styles/ui.css";
 import "./styles/shell.css";
 import "./styles/core-screens.css";
+import "./styles/appearance.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

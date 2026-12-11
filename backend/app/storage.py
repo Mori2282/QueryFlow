@@ -17,6 +17,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
     create_engine,
     inspect,
     select,
@@ -25,7 +26,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from app.api.contracts import AppSettings, SettingsPatch
+from app.api.contracts import DEFAULT_APPEARANCE, Appearance, AppSettings, SettingsPatch
 
 settings = Table(
     "app_settings",
@@ -34,20 +35,24 @@ settings = Table(
     Column("theme", String, nullable=False),
     Column("locale", String, nullable=False),
     Column("onboarding_completed", Boolean, nullable=False),
+    Column("appearance", Text),
 )
 
 
 def read_settings(connection: Connection) -> AppSettings:
     row = (
-        connection.execute(
-            select(
-                settings.c.theme, settings.c.locale, settings.c.onboarding_completed
-            ).where(settings.c.id == 1)
-        )
-        .mappings()
-        .one()
+        connection.execute(select(settings).where(settings.c.id == 1)).mappings().one()
     )
-    return AppSettings.model_validate(row)
+    return AppSettings(
+        theme=row["theme"],
+        locale=row["locale"],
+        onboarding_completed=row["onboarding_completed"],
+        appearance=(
+            DEFAULT_APPEARANCE
+            if row["appearance"] is None
+            else Appearance.model_validate_json(row["appearance"])
+        ),
+    )
 
 
 class StorageUnavailable(Exception):
@@ -124,6 +129,8 @@ class SettingsStore:
             with self.engine.begin() as connection:
                 if patch is not None:
                     changes = patch.model_dump(mode="json", exclude_unset=True)
+                    if "appearance" in changes:
+                        changes["appearance"] = patch.appearance.model_dump_json()
                     if changes:
                         connection.execute(
                             settings.update().where(settings.c.id == 1).values(changes)

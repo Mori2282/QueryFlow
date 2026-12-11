@@ -52,7 +52,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.98fr);
   border: 1px solid var(--line);
   border-radius: var(--radius-feature);
-  animation: arrive var(--duration-slow) var(--ease-enter) both;
+  animation: arrive var(--duration-page-slow) var(--ease-enter) both;
 }
 .welcome-copy {
   align-self: center;
@@ -96,8 +96,8 @@
   margin-block-start: var(--space-4);
   padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-panel);
-  animation: arrive var(--duration-slow) var(--ease-enter) var(--stagger-delay)
-    both;
+  animation: arrive var(--duration-page-slow) var(--ease-enter)
+    calc(var(--stagger-delay) * var(--page-motion, 1)) both;
 }
 .welcome-flow h2 {
   font-size: var(--type-card);
@@ -150,7 +150,7 @@
 .overview-bento > *,
 .settings-layout > *,
 .source-grid > li {
-  animation: arrive var(--duration-normal) var(--ease-enter) both;
+  animation: arrive var(--duration-page) var(--ease-enter) both;
 }
 .overview-bento > :nth-child(2),
 .settings-layout > :nth-child(2),

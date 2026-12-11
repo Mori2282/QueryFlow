@@ -128,6 +128,10 @@ function SettingsForm({
         <Icon name="palette" />
         <h2 id="appearance-title">{labels.presentation}</h2>
       </div>
+      <a className="tile-link settings-studio-link" href={pageLinks.appearance}>
+        {labels.appearance}
+        <Icon name="diagonal" />
+      </a>
       <form className="settings-form" onSubmit={submit}>
         <fieldset
           className="theme-field"

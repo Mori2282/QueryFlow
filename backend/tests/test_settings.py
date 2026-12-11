@@ -10,6 +10,7 @@ from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from fastapi.testclient import TestClient
 
+from app.api.contracts import DEFAULT_APPEARANCE
 from app.main import create_app
 from app.storage import SettingsStore, StorageUnavailable
 
@@ -17,6 +18,7 @@ TOKEN = "a" * 64
 PORT = 53102
 SETTINGS = "/api/v1/settings"
 SYSTEM = "/api/v1/system/info"
+DEFAULT_PROFILE = DEFAULT_APPEARANCE.model_dump(mode="json")
 
 
 def client(directory: Path, token: str = TOKEN) -> TestClient:
@@ -39,6 +41,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
             "theme": "system",
             "locale": "ru",
             "onboarding_completed": False,
+            "appearance": DEFAULT_PROFILE,
         }
         assert UUID(first.headers["X-Request-ID"]) != UUID(info.headers["X-Request-ID"])
         patch = api.patch(SETTINGS, json={"locale": "en"})
@@ -47,6 +50,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
             "theme": "system",
             "locale": "en",
             "onboarding_completed": False,
+            "appearance": DEFAULT_PROFILE,
         }
         assert api.patch(SETTINGS, json={"onboarding_completed": True}).json()[
             "onboarding_completed"
@@ -55,6 +59,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
             "theme": "dark",
             "locale": "en",
             "onboarding_completed": True,
+            "appearance": DEFAULT_PROFILE,
         }
         assert api.patch(SETTINGS, json={"theme": "dark"}).json() == expected
         assert api.patch(SETTINGS, json={}).json() == expected
@@ -63,7 +68,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
     with closing(sqlite3.connect(tmp_path / "queryflow.sqlite3")) as connection:
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchall() == [("0002_onboarding",)]
+        ).fetchall() == [("0003_appearance",)]
         assert connection.execute(
             "SELECT theme, locale, onboarding_completed FROM app_settings"
         ).fetchall() == [("dark", "en", 1)]
@@ -86,6 +91,7 @@ def test_onboarding_migration_preserves_existing_preferences(tmp_path: Path) -> 
         "theme": "dark",
         "locale": "en",
         "onboarding_completed": False,
+        "appearance": DEFAULT_PROFILE,
     }
     store.close()
     assert len(list(tmp_path.glob("queryflow-before-migration-*.sqlite3"))) == 1
@@ -98,6 +104,15 @@ def test_onboarding_migration_preserves_existing_preferences(tmp_path: Path) -> 
         {"locale": None},
         {"unexpected-secret-field": True},
         {"onboarding_completed": "true"},
+        {"appearance": None},
+        {"appearance": {"accent": "#ffeeff"}},
+        {"appearance": {**DEFAULT_PROFILE, "accent": "secret-value"}},
+        {"appearance": {**DEFAULT_PROFILE, "opacity": 75}},
+        {"appearance": {**DEFAULT_PROFILE, "blur": 21}},
+        {"appearance": {**DEFAULT_PROFILE, "radius": 14.5}},
+        {"appearance": {**DEFAULT_PROFILE, "speed": "100"}},
+        {"appearance": {**DEFAULT_PROFILE, "ambient": "true"}},
+        {"appearance": {**DEFAULT_PROFILE, "density": "other"}},
     ],
 )
 def test_invalid_patch_is_sanitized(tmp_path: Path, patch: dict[str, object]) -> None:
@@ -113,6 +128,7 @@ def test_invalid_patch_is_sanitized(tmp_path: Path, patch: dict[str, object]) ->
             "theme": "system",
             "locale": "ru",
             "onboarding_completed": False,
+            "appearance": DEFAULT_PROFILE,
         }
 
 
@@ -168,7 +184,7 @@ def test_failed_upgrade_rolls_back_ddl_and_preserves_backup(
         with closing(sqlite3.connect(path)) as connection:
             assert connection.execute(
                 "SELECT version_num FROM alembic_version"
-            ).fetchone() == ("0002_onboarding",)
+            ).fetchone() == ("0003_appearance",)
             assert (
                 connection.execute(
                     "SELECT name FROM sqlite_schema WHERE name = 'partial'"
@@ -187,3 +203,74 @@ def test_openapi_only_exposes_callable_operations(tmp_path: Path) -> None:
     }
     with client(tmp_path) as api:
         assert api.get("/openapi.json").status_code == 404
+
+
+def test_appearance_migration_and_save_preserve_existing_preferences(
+    tmp_path: Path,
+) -> None:
+    store = SettingsStore(tmp_path)
+    config = Config()
+    config.set_main_option(
+        "script_location", str(Path(__file__).parents[1] / "app" / "migrations")
+    )
+    with store.engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0002_onboarding")
+        connection.exec_driver_sql(
+            "UPDATE app_settings SET theme = 'dark', locale = 'en', onboarding_completed = 1"
+        )
+    store.close()
+
+    profile = {
+        **DEFAULT_PROFILE,
+        "accent": "#79C9A6",
+        "opacity": 91,
+        "radius": 22,
+        "density": "compact",
+        "motion": "cinematic",
+        "speed": 120,
+        "page_transitions": False,
+    }
+    with client(tmp_path) as api:
+        assert api.get(SETTINGS).json() == {
+            "theme": "dark",
+            "locale": "en",
+            "onboarding_completed": True,
+            "appearance": DEFAULT_PROFILE,
+        }
+        saved = api.patch(SETTINGS, json={"theme": "light", "appearance": profile})
+        assert saved.status_code == 200
+        expected = {
+            "theme": "light",
+            "locale": "en",
+            "onboarding_completed": True,
+            "appearance": {**profile, "accent": "#79c9a6"},
+        }
+        assert saved.json() == expected
+
+    with client(tmp_path) as api:
+        assert api.get(SETTINGS).json() == expected
+        assert (
+            api.patch(SETTINGS, json={"theme": "system"}).json()["appearance"]
+            == expected["appearance"]
+        )
+    (backup,) = tmp_path.glob("queryflow-before-migration-*.sqlite3")
+    with closing(sqlite3.connect(backup)) as connection:
+        assert connection.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchone() == ("0002_onboarding",)
+
+
+def test_corrupt_appearance_data_is_preserved(tmp_path: Path) -> None:
+    with client(tmp_path) as api:
+        assert api.get(SETTINGS).status_code == 200
+    with closing(sqlite3.connect(tmp_path / "queryflow.sqlite3")) as connection:
+        connection.execute("UPDATE app_settings SET appearance = 'invalid profile'")
+        connection.commit()
+        with client(tmp_path) as api:
+            response = api.get(SETTINGS)
+            assert response.status_code == 503
+            assert "invalid profile" not in response.text
+        assert connection.execute("SELECT appearance FROM app_settings").fetchone() == (
+            "invalid profile",
+        )

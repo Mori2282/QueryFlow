@@ -9,6 +9,10 @@ const screenshots = new URL(
   "../../docs/screenshots/phase-2b/",
   import.meta.url,
 );
+const studioScreenshots = new URL(
+  "../../docs/screenshots/phase-2c/",
+  import.meta.url,
+);
 
 async function connect() {
   const targets = await (await fetch(`${endpoint}/json/list`)).json();
@@ -65,7 +69,7 @@ async function connect() {
   return { call, exceptions, close: () => socket.close() };
 }
 
-test("Phase 2B core screens in the QueryFlow WebView2", {
+test("Spatial Edition screens in the QueryFlow WebView2", {
   timeout: 90_000,
 }, async (t) => {
   const browser = await connect();
@@ -112,8 +116,12 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
     }
   }
 
-  async function screenshotsFor(name) {
-    if (process.env.QUERYFLOW_QA_SCREENSHOTS !== "1") return;
+  async function screenshotsFor(name, studio = false) {
+    const enabled = studio
+      ? process.env.QUERYFLOW_QA_STUDIO_SCREENSHOTS
+      : process.env.QUERYFLOW_QA_SCREENSHOTS;
+    if (enabled !== "1") return;
+    const path = studio ? studioScreenshots : screenshots;
     await call("Input.dispatchMouseEvent", {
       type: "mouseMoved",
       x: 14,
@@ -121,15 +129,12 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
     });
     await evaluate("document.fonts.ready.then(() => true)");
     await delay(350);
-    await mkdir(screenshots, { recursive: true });
+    await mkdir(path, { recursive: true });
     const { data } = await call("Page.captureScreenshot", {
       format: "png",
       captureBeyondViewport: true,
     });
-    await writeFile(
-      new URL(`${name}.png`, screenshots),
-      Buffer.from(data, "base64"),
-    );
+    await writeFile(new URL(`${name}.png`, path), Buffer.from(data, "base64"));
   }
 
   async function go(hash, selector) {
@@ -165,11 +170,19 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
     );
   }
 
-  async function setSearch(value) {
+  async function setInput(selector, value) {
     await evaluate(`(() => {
-      const input = document.querySelector('.catalog-search input');
+      const input = document.querySelector(${JSON.stringify(selector)});
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  }
+
+  async function setSelect(selector, value) {
+    await evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
   }
 
@@ -193,7 +206,62 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
     );
     await go("#/system", ".system-page");
     await waitFor("document.querySelector('.system-page [role=alert]')");
+    await go("#/appearance", ".studio-page");
+    await waitFor("document.querySelector('.studio-page [role=alert]')");
+    assert.equal(
+      await evaluate(
+        "Boolean(document.querySelector('.studio-page button[type=submit]:not(:disabled)'))",
+      ),
+      false,
+    );
     await screenshotsFor("backend-unavailable");
+    assert.deepEqual(browser.exceptions, []);
+    return;
+  }
+
+  if (process.env.QUERYFLOW_QA_STUDIO_RESTART === "1") {
+    await go("#/appearance", ".studio-preview");
+    assert.deepEqual(
+      await evaluate(`[
+        document.documentElement.dataset.theme,
+        document.documentElement.style.getPropertyValue('--profile-accent'),
+        document.documentElement.style.getPropertyValue('--radius-panel'),
+        document.documentElement.style.getPropertyValue('--ambient-name'),
+        document.documentElement.style.getPropertyValue('--page-motion')
+      ]`),
+      ["light", "#8c5edb", "23px", "optical-float", "0"],
+    );
+    assert.deepEqual(browser.exceptions, []);
+    return;
+  }
+
+  if (process.env.QUERYFLOW_QA_STUDIO_WRITE_BLOCKED === "1") {
+    await go("#/appearance", ".studio-preview");
+    const confirmed = await evaluate(
+      "document.documentElement.style.getPropertyValue('--profile-accent')",
+    );
+    assert.notEqual(confirmed, "#6499f7");
+    await click('.studio-swatch[data-accent="#6499f7"]');
+    await click(".studio-actions button[type=submit]");
+    await waitFor("document.querySelector('.studio-actions [role=alert]')");
+    assert.equal(
+      await evaluate(
+        "document.documentElement.style.getPropertyValue('--profile-accent')",
+      ),
+      confirmed,
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.studio-preview').style.getPropertyValue('--profile-accent')",
+      ),
+      "#6499f7",
+    );
+    assert.ok(
+      await evaluate(
+        "document.querySelector('.studio-actions button[type=submit]:not(:disabled)') != null",
+      ),
+    );
+    await click('[data-action="discard"]');
     assert.deepEqual(browser.exceptions, []);
     return;
   }
@@ -204,6 +272,7 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
       )
     : null;
   let previousSettings = original;
+  let previousAppearance;
 
   try {
     await t.test("first launch, welcome and persisted overview", async () => {
@@ -218,6 +287,9 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
         assert.equal(firstLaunch, true);
       previousSettings ??= await evaluate(
         "[document.documentElement.dataset.theme, document.documentElement.lang]",
+      );
+      previousAppearance = await evaluate(
+        "import('/src/api/desktop.ts').then(api => api.getSettings()).then(settings => settings.appearance)",
       );
       if (firstLaunch) {
         if (process.env.QUERYFLOW_QA_SCREENSHOTS === "1") {
@@ -298,7 +370,7 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
         );
         await click(".catalog-filter:nth-child(2)");
         await waitFor("document.querySelectorAll('.source-tile').length === 4");
-        await setSearch("postgres");
+        await setInput(".catalog-search input", "postgres");
         await waitFor("document.querySelectorAll('.source-tile').length === 1");
         await click(".source-tile");
         await waitFor(
@@ -308,7 +380,7 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
         await waitFor(
           "!document.querySelector('dialog[open]') && document.activeElement.matches('.source-tile')",
         );
-        await setSearch("nevermatches");
+        await setInput(".catalog-search input", "nevermatches");
         await waitFor("document.querySelector('.catalog-empty')");
         await click(".catalog-empty button");
         await waitFor("document.querySelectorAll('.source-tile').length === 6");
@@ -371,6 +443,7 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
         ["overview", ".overview-page"],
         ["sources", ".sources-page"],
         ["settings", ".settings-page"],
+        ["appearance", ".studio-page"],
         ["welcome", ".welcome-hero"],
       ];
       for (const [width, height] of [
@@ -407,8 +480,9 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
         await savePreferences(theme, "ru");
         for (const [route, selector] of routes) {
           if (
-            route === "welcome" &&
-            process.env.QUERYFLOW_QA_FIRST_LAUNCH === "1"
+            route === "appearance" ||
+            (route === "welcome" &&
+              process.env.QUERYFLOW_QA_FIRST_LAUNCH === "1")
           )
             continue;
           await go(`#/${route}`, selector);
@@ -417,13 +491,205 @@ test("Phase 2B core screens in the QueryFlow WebView2", {
         }
       }
     });
+
+    await t.test(
+      "Appearance Studio isolates, validates and persists a live profile",
+      async () => {
+        const studio = ".studio-preview";
+        const submit = ".studio-actions button[type=submit]";
+        const accent = ".studio-custom input[type=text]";
+        await savePreferences("dark", "ru");
+        await click(".settings-studio-link");
+        await waitFor(
+          "location.hash === '#/appearance' && document.querySelector('.studio-preview')",
+        );
+        if (
+          await evaluate(
+            "document.documentElement.style.getPropertyValue('--profile-accent') !== '#a58aff' || document.documentElement.style.getPropertyValue('--page-motion') !== '1'",
+          )
+        ) {
+          await click('[data-action="defaults"]');
+          await click(submit);
+          await waitFor(
+            "document.documentElement.dataset.theme === 'system' && document.querySelector('.studio-actions button[type=submit]:disabled')",
+          );
+          await savePreferences("dark", "ru");
+          await go("#/appearance", studio);
+        }
+        const before = await evaluate(
+          "document.documentElement.style.getPropertyValue('--profile-accent')",
+        );
+        await call("Emulation.setDeviceMetricsOverride", {
+          width: 1366,
+          height: 768,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        await evaluate(
+          "document.querySelector('.studio-tabs [data-panel=color]').focus()",
+        );
+        await press("Tab", 9);
+        await waitFor(
+          "document.activeElement.matches('.studio-tabs [data-panel=materials]')",
+        );
+        await click('.studio-swatch[data-accent="#6499f7"]');
+        await waitFor(
+          "document.querySelector('.studio-preview').style.getPropertyValue('--profile-accent') === '#6499f7'",
+        );
+        assert.equal(
+          await evaluate(
+            "document.documentElement.style.getPropertyValue('--profile-accent')",
+          ),
+          before,
+        );
+        await click(".studio-sample:last-child");
+        await waitFor(
+          "document.querySelector('.studio-scene h3').textContent === 'Диагностика'",
+        );
+        await evaluate("document.activeElement?.blur()");
+        assert.ok(
+          await evaluate(
+            "document.querySelector('.studio-preview-note').getBoundingClientRect().bottom <= document.querySelector('main').getBoundingClientRect().bottom",
+          ),
+        );
+        await screenshotsFor("obsidian-color", true);
+        await setInput(accent, "#no");
+        await waitFor(
+          "document.querySelector('#studio-hex-error') && document.querySelector('.studio-actions button[type=submit]:disabled')",
+        );
+        await click('[data-action="discard"]');
+        assert.equal(
+          await evaluate(`document.querySelector('${accent}').value`),
+          before,
+        );
+        await click('input[name="studio-theme"][value="light"]');
+        await setInput(accent, "#8C5EDB");
+        await waitFor(
+          "document.querySelector('.studio-preview').style.getPropertyValue('--profile-accent') === '#8c5edb'",
+        );
+        assert.equal(
+          await evaluate(
+            "getComputedStyle(document.querySelector('.studio-preview')).colorScheme",
+          ),
+          "light",
+        );
+        assert.equal(
+          await evaluate("document.documentElement.dataset.theme"),
+          "dark",
+        );
+        await click('.studio-tabs [data-panel="materials"]');
+        const radius = ".studio-range:last-child input";
+        await setInput(radius, "23");
+        await setInput(".studio-range:nth-child(2) input", "0");
+        await waitFor(
+          "document.querySelector('.studio-preview').style.getPropertyValue('--radius-panel') === '23px'",
+        );
+        assert.equal(
+          await evaluate(
+            "document.querySelector('.studio-preview').style.getPropertyValue('--glass-blur')",
+          ),
+          "0px",
+        );
+        await setInput(".studio-range:nth-child(2) input", "71");
+        await setSelect(".studio-panel select", "compact");
+        await evaluate("document.activeElement?.blur()");
+        await screenshotsFor("moonstone-materials", true);
+        await click('.studio-tabs [data-panel="motion"]');
+        await setSelect(".studio-panel select", "static");
+        assert.equal(
+          await evaluate(
+            "getComputedStyle(document.querySelector('.studio-preview .optical-float')).animationName",
+          ),
+          "none",
+        );
+        await setSelect(".studio-panel select", "cinematic");
+        await setInput('.studio-effects input[type="range"]', "119");
+        await click(".studio-toggle:last-child input");
+        await waitFor(
+          "document.querySelector('.studio-preview').style.getPropertyValue('--page-motion') === '0'",
+        );
+        assert.equal(
+          await evaluate(
+            "getComputedStyle(document.querySelector('.studio-preview .optical-float')).animationName",
+          ),
+          "optical-float",
+        );
+        await call("Emulation.setEmulatedMedia", {
+          features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+        });
+        await waitFor(
+          "getComputedStyle(document.querySelector('.studio-preview .optical-float')).animationName === 'none'",
+        );
+        await call("Emulation.setEmulatedMedia", { features: [] });
+        await click(submit);
+        await waitFor(
+          "document.documentElement.dataset.theme === 'light' && document.documentElement.style.getPropertyValue('--radius-panel') === '23px' && document.querySelector('.studio-actions button[type=submit]:disabled')",
+        );
+        await reloadAtHome(".overview-page");
+        assert.equal(
+          await evaluate(
+            "document.documentElement.style.getPropertyValue('--profile-accent')",
+          ),
+          "#8c5edb",
+        );
+        await go("#/appearance", studio);
+        await click('.studio-tabs [data-panel="motion"]');
+        assert.equal(
+          await evaluate(
+            "document.querySelector('.studio-panel select').value",
+          ),
+          "cinematic",
+        );
+        assert.equal(
+          await evaluate(
+            "document.querySelector('.studio-effects input[type=range]').value",
+          ),
+          "119",
+        );
+        await evaluate("document.activeElement?.blur()");
+        await screenshotsFor("moonstone-motion", true);
+        await click('[data-action="defaults"]');
+        assert.equal(
+          await evaluate(
+            "document.querySelector('.studio-preview').dataset.theme",
+          ),
+          "system",
+        );
+        assert.equal(
+          await evaluate(
+            "document.querySelector('.studio-preview').style.getPropertyValue('--profile-accent')",
+          ),
+          "#a58aff",
+        );
+        assert.equal(
+          await evaluate(
+            "document.documentElement.style.getPropertyValue('--profile-accent')",
+          ),
+          "#8c5edb",
+        );
+        if (process.env.QUERYFLOW_QA_STUDIO_PERSIST !== "1") {
+          await click(submit);
+          await waitFor(
+            "document.documentElement.style.getPropertyValue('--profile-accent') === '#a58aff'",
+          );
+        }
+      },
+    );
     assert.deepEqual(browser.exceptions, []);
   } finally {
     await call("Emulation.clearDeviceMetricsOverride");
     await call("Emulation.setEmulatedMedia", { features: [] });
     if (await evaluate("Boolean(document.querySelector('dialog[open]'))"))
       await press("Escape", 27);
-    if (previousSettings) await savePreferences(...previousSettings);
+    if (previousSettings && process.env.QUERYFLOW_QA_STUDIO_PERSIST !== "1") {
+      await savePreferences(...previousSettings);
+      if (previousAppearance) {
+        await evaluate(
+          `import('/src/api/desktop.ts').then(api => api.updateSettings({ appearance: ${JSON.stringify(previousAppearance)} }))`,
+        );
+        await reloadAtHome(".overview-page");
+      }
+    }
     await go("#/overview", ".overview-page");
   }
 });

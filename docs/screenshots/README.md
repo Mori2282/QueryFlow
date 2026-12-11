@@ -1,5 +1,7 @@
 # Скриншоты Phase 2A
 
+Тему, материалы и движение можно посмотреть в [галерее Appearance Studio](phase-2c/README.md).
+
 Основные экраны в обеих темах собраны в [галерее Phase 2B](phase-2b/README.md).
 
 Финальные кадры Spatial Edition и запись переходов находятся в [галерее Phase 2A.1](spatial/README.md).

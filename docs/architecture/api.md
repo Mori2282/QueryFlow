@@ -16,6 +16,7 @@ Rust запускает FastAPI на IPv4 loopback. Номер порта наз
 | `theme` | `system`, `light`, `dark` | `system` |
 | `locale` | `ru`, `en` | `ru` |
 | `onboarding_completed` | JSON `true` или `false` | `false` |
+| `appearance` | [Appearance](#phase-2c--appearance) | Стандартный профиль Spatial Edition |
 
 Phase 2B использует `onboarding_completed` для выбора Welcome или Overview при запуске. Миграция `0002_onboarding` добавляет поле в единственную строку настроек с сохранением темы и языка. После выбора «Начать работу» Welcome обновляет только это поле через существующий PATCH.
 
@@ -24,6 +25,19 @@ Phase 2B использует `onboarding_completed` для выбора Welcome
 IPC предоставляет `get_system_info`, `get_settings` и `update_settings` с аргументом `{ patch: SettingsPatch }`. Команды используют один Rust BackendClient. Таймаут каждого прикладного запроса — 3 секунды. Одновременный запрос получает `backend_busy`. Ошибки Rust имеют тот же формат. Типы Rust и TypeScript генерируются из одной схемы.
 
 Пока sidecar запускается, `backend_unavailable` допускает повторную проверку. При терминальном отказе запуска Rust публикует `backend_startup_failed` с `retryable: false`. Отсутствующий упакованный sidecar сохраняет `backend_unavailable` с `retryable: false`. Отказ после готовности отображается как недоступность сервиса. В диагностическом логе Rust различаются таймаут bootstrap и таймаут HTTP health check. Параметры запуска и секреты в сообщения не включаются.
+
+## Phase 2C — Appearance
+
+PATCH допускает отсутствие поля `appearance`. Если поле передано, оно содержит полный профиль со строгой проверкой каждого значения. Тема и профиль сохраняются в одной транзакции. Экспорт DTO формирует TypeScript-значения по умолчанию и диапазоны из контракта backend.
+
+| Поле | Допустимые значения | По умолчанию |
+|---|---|---|
+| `accent` | HEX `#RRGGBB`, результат в нижнем регистре | `#a58aff` |
+| `opacity`, `glass`, `glow` | Целые проценты 76–100, 0–100, 0–100 | 86, 60, 50 |
+| `blur`, `radius` | Целые пиксели 0–20 и 8–26 | 14 и 18 |
+| `density` | `compact`, `comfortable`, `spacious` | `comfortable` |
+| `motion`, `speed` | `static`, `subtle`, `balanced`, `cinematic` и целые проценты 60–140 | `balanced` и 100 |
+| `ambient`, `spotlight`, `parallax`, `page_transitions` | JSON `true` или `false` | Все `true` |
 
 ## Целевой контракт sidecar
 

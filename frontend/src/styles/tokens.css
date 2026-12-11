@@ -12,20 +12,14 @@
   --canvas: light-dark(var(--porcelain), var(--obsidian));
   --surface: light-dark(var(--pearl), var(--carbon));
   --surface-raised: light-dark(var(--silver-mist), var(--smoke));
-  --surface-glass: light-dark(#ffffffc9, #1a1a21d9);
   --text: light-dark(#1d1d23, #f3f2f7);
   --text-muted: light-dark(#53535e, #b6b4c3);
   --text-soft: light-dark(#655f6d, #9a96aa);
   --line: light-dark(#26213425, #d5cced24);
   --line-control: light-dark(#6f687c, #898297);
-  --active-line: light-dark(#7954d880, #a58aff90);
-  --accent: light-dark(#6342b4, #c9b8ff);
-  --accent-strong: light-dark(var(--amethyst-light), var(--amethyst-dark));
   --button-face: light-dark(#25232d, #eeeaf6);
   --button-highlight: light-dark(#403654, #ffffff);
   --button-text: light-dark(var(--pearl), #1c1824);
-  --accent-wash: light-dark(#7954d815, #a58aff1b);
-  --glow: light-dark(#a78cdb38, #8160d940);
   --ok: light-dark(#226048, #a1e2c4);
   --warn: light-dark(#79501f, #f5c992);
   --danger: light-dark(#9a3150, #f6a8bb);
@@ -44,11 +38,6 @@
     ellipse at 86% 9%,
     light-dark(#fff, #1b1924) 0%,
     transparent 57%
-  );
-  --frosted-light: linear-gradient(
-    147deg,
-    light-dark(#fff, #26252f) -10%,
-    transparent 68%
   );
   --hero-light: radial-gradient(
     ellipse at 79% 31%,
@@ -101,17 +90,57 @@
   --muted-opacity: 0.83;
 }
 
-:root[data-theme="dark"] {
+:root,
+.studio-preview {
+  --surface-glass: color-mix(
+    in srgb,
+    light-dark(#fff, #1a1a21) var(--profile-opacity, 86%),
+    transparent
+  );
+  --accent: light-dark(
+    var(--accent-light, #6342b4),
+    var(--accent-dark, #c9b8ff)
+  );
+  --accent-strong: var(--accent);
+  --active-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  --glow: color-mix(
+    in srgb,
+    var(--profile-accent, #a58aff) var(--profile-glow, 25%),
+    transparent
+  );
+  --frosted-light: linear-gradient(
+    147deg,
+    color-mix(
+        in srgb,
+        light-dark(#fff, #302e3a) var(--profile-glass, 60%),
+        transparent
+      )
+      -10%,
+    transparent 68%
+  );
+}
+
+:where(:root, .studio-preview)[data-theme="dark"] {
   color-scheme: dark;
   --optical-asset: url("/spatial/optical-obsidian.webp");
 }
 
-:root[data-theme="light"] {
+:where(:root, .studio-preview)[data-theme="light"] {
   color-scheme: light;
+  --optical-asset: url("/spatial/optical-moonstone.webp");
+}
+
+.studio-preview[data-theme="system"] {
+  color-scheme: light dark;
+  --optical-asset: url("/spatial/optical-moonstone.webp");
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :where(:root, .studio-preview):is(
+    [data-theme="system"],
+    :root:not([data-theme])
+  ) {
     --optical-asset: url("/spatial/optical-obsidian.webp");
   }
 }

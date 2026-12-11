@@ -247,10 +247,9 @@ fn packaged_sidecar_preserves_protocol_and_owns_the_process_tree() {
                 .unwrap()
                 .json()
                 .unwrap();
-            assert_eq!(
-                result,
-                serde_json::json!({"theme":"dark","locale":"ru","onboarding_completed":false})
-            );
+            let mut expected = previous.clone();
+            expected["theme"] = "dark".into();
+            assert_eq!(result, expected);
             assert!(process.shutdown(STOP_TIMEOUT));
         } else {
             // Exercise the forced cleanup branch even when this test backend is responsive.

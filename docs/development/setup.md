@@ -80,7 +80,11 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-address=127.0.0
 npm.cmd run tauri -- dev --no-watch
 ```
 
-Из второго PowerShell в `frontend/` выполните `npm.cmd run test:native`. Для проверки самого первого запуска задайте `$env:QUERYFLOW_QA_FIRST_LAUNCH = '1'` и запустите приложение с новым профилем. Для сохранения снимков в `docs/screenshots/phase-2b/` задайте `$env:QUERYFLOW_QA_SCREENSHOTS = '1'`. Тест проверяет живой sidecar, навигацию, клавиатуру, каталог, сохранение настроек и матрицу viewport. Для проверки отказа backend в отдельном сеансе задайте `$env:QUERYFLOW_QA_EXPECT_UNAVAILABLE = '1'`.
+Из второго PowerShell в `frontend/` выполните `npm.cmd run test:native`. Для проверки самого первого запуска задайте `$env:QUERYFLOW_QA_FIRST_LAUNCH = '1'` и запустите приложение с новым профилем. Тест проверяет живой sidecar, навигацию, клавиатуру, каталог, студию оформления, сохранение настроек и матрицу viewport. Для снимков Phase 2B задайте `$env:QUERYFLOW_QA_SCREENSHOTS = '1'`, для снимков студии — `$env:QUERYFLOW_QA_STUDIO_SCREENSHOTS = '1'`.
+
+Для проверки восстановления профиля первый прогон завершите с `QUERYFLOW_QA_STUDIO_PERSIST=1`. Закройте приложение и запустите с тем же `QUERYFLOW_DEV_DATA_PROFILE`. Во втором тестовом сеансе задайте `QUERYFLOW_QA_STUDIO_RESTART=1` и повторите `npm.cmd run test:native`.
+
+Для проверки ошибки записи откройте только тестовую SQLite через отдельное соединение с транзакцией `BEGIN IMMEDIATE` при уже загруженном приложении. Выполните `npm.cmd run test:native` с `QUERYFLOW_QA_STUDIO_WRITE_BLOCKED=1`, затем завершите транзакцию. Для проверки полной недоступности backend в отдельном сеансе используйте `QUERYFLOW_QA_EXPECT_UNAVAILABLE=1`.
 
 После проверки закройте окно приложения и уберите переменные окружения из тестовых сеансов. При обычном запуске DevTools-параметры не требуются.
 

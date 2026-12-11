@@ -39,14 +39,19 @@ fn server(
 fn get_settings_is_authorized_and_decodes_contract() {
     let (port, worker) = server(
         "200 OK",
-        r#"{"theme":"system","locale":"ru","onboarding_completed":false}"#,
+        r##"{"theme":"system","locale":"ru","onboarding_completed":false,
+             "appearance":{"accent":"#a58aff","opacity":86,"glass":60,"blur":14,
+             "glow":50,"radius":18,"density":"comfortable","motion":"balanced","speed":100,
+             "ambient":true,"spotlight":true,"parallax":true,"page_transitions":true}}"##,
         Duration::ZERO,
     );
     let result = BackendClient::new(port, "test-token")
         .unwrap()
         .settings()
         .unwrap();
-    assert_eq!(serde_json::to_value(result).unwrap()["locale"], "ru");
+    let value = serde_json::to_value(result).unwrap();
+    assert_eq!(value["locale"], "ru");
+    assert_eq!(value["appearance"]["accent"], "#a58aff");
     let request = worker.join().unwrap().to_ascii_lowercase();
     assert!(request.starts_with("get /api/v1/settings http/1.1"));
     assert!(request.contains("authorization: bearer test-token"));
@@ -141,6 +146,8 @@ fn ipc_update_validates_the_typed_patch() {
     for invalid in [
         r#"{"patch":{"theme":null}}"#,
         r#"{"patch":{"locale":"invalid"}}"#,
+        r#"{"patch":{"appearance":null}}"#,
+        r##"{"patch":{"appearance":{"accent":"#ffcc11"}}}"##,
         r#"{"patch":{"arbitrary":1}}"#,
         r#"{}"#,
     ] {

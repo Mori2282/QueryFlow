@@ -116,7 +116,7 @@
   box-shadow:
     var(--inset-highlight),
     inset 2px 0 var(--accent-strong);
-  transition: transform var(--duration-slow) var(--ease-settle);
+  transition: transform var(--duration-page-slow) var(--ease-settle);
 }
 .active-routes[data-page="sources"]::before {
   transform: translateY(44px);
@@ -124,8 +124,11 @@
 .active-routes[data-page="settings"]::before {
   transform: translateY(88px);
 }
-.active-routes[data-page="system"]::before {
+.active-routes[data-page="appearance"]::before {
   transform: translateY(132px);
+}
+.active-routes[data-page="system"]::before {
+  transform: translateY(176px);
 }
 .nav-divider {
   height: 1px;
@@ -269,7 +272,7 @@
 }
 .page-header {
   margin-block-end: var(--space-5);
-  animation: arrive var(--duration-normal) var(--ease-enter) both;
+  animation: arrive var(--duration-page) var(--ease-enter) both;
 }
 .page-header h1 {
   font-size: var(--type-page);
@@ -322,8 +325,8 @@
   background: radial-gradient(ellipse, var(--glow), transparent 62%);
   opacity: 0.48;
   transform: translate3d(
-    calc(var(--optical-x, 0px) * 2.5),
-    calc(var(--optical-y, 0px) * 2.5),
+    calc(var(--optical-x, 0px) * 2.5 * var(--spotlight-factor, 1)),
+    calc(var(--optical-y, 0px) * 2.5 * var(--spotlight-factor, 1)),
     0
   );
   transition:
@@ -331,12 +334,13 @@
     opacity var(--duration-slow) var(--ease-standard);
 }
 .environment[data-lit] .optical-light {
-  opacity: 1;
+  opacity: calc(0.48 + 0.52 * var(--spotlight-factor, 1));
 }
 .optical-float {
   position: absolute;
   inset: 3% 6% 3% 0;
-  animation: optical-float 8s ease-in-out infinite;
+  animation: var(--ambient-name, optical-float)
+    calc(8s * var(--motion-intensity)) ease-in-out infinite;
   animation-play-state: paused;
 }
 .environment:where([data-in-view="true"]:not([data-hidden])) .optical-float {
@@ -346,8 +350,12 @@
   position: absolute;
   inset: 0;
   background: var(--optical-asset) center / contain no-repeat;
-  transform: translate3d(var(--optical-x, 0px), var(--optical-y, 0px), 0)
-    rotate(var(--optical-angle, 0deg));
+  transform: translate3d(
+      calc(var(--optical-x, 0px) * var(--parallax-factor, 1)),
+      calc(var(--optical-y, 0px) * var(--parallax-factor, 1)),
+      0
+    )
+    rotate(calc(var(--optical-angle, 0deg) * var(--parallax-factor, 1)));
   transition: transform var(--duration-normal) var(--ease-emphasized);
 }
 @keyframes optical-float {
@@ -356,7 +364,7 @@
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-7px);
+    transform: translateY(calc(-1 * var(--ambient-depth, 4px)));
   }
 }
 :root[data-motion="static"] .optical-float {
@@ -382,7 +390,7 @@
   gap: var(--space-5);
   padding: var(--space-6);
   margin-block-end: var(--space-4);
-  animation: arrive var(--duration-normal) var(--ease-enter) both;
+  animation: arrive var(--duration-page) var(--ease-enter) both;
 }
 .system-card-heading {
   display: flex;

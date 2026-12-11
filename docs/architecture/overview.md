@@ -16,6 +16,8 @@ Rust создаёт единственный BackendClient после ответ
 
 FastAPI во время startup применяет миграции к `queryflow.sqlite3` в Tauri `app_data_dir`. Alembic хранит версию схемы. SQLAlchemy Core читает и обновляет одну строку настроек с ограничениями SQLite. Миграция выполняется в явной транзакции. Перед изменением версии существующей управляемой схемы создаётся SQLite-снимок. Повреждённая или неизвестная БД сохраняется, а HTTP сообщает о недоступном хранилище. [ADR 0003](../decisions/0003-read-only-and-local-storage.md)
 
+В Phase 2C CSS предпросмотра вычисляется из черновика React. Применённый профиль поступает через узкий IPC как часть `AppSettings`. Полная модель `Appearance` хранится в той же строке SQLite, а профиль и цветовой режим можно сохранить одним PATCH. [ADR 0007](../decisions/0007-appearance-studio.md)
+
 ## Production runtime Windows
 
 NSIS устанавливает пару `queryflow.exe` и `queryflow-backend.exe`. Rust разрешает имя sidecar в каталоге ресурсов Tauri. Dev использует интерпретатор проекта, а оба режима разделяют bootstrap версии 2, BackendClient и Windows Job Object. PyInstaller включает CPython и исходники ревизий Alembic. SQLite записывается только в `app_data_dir`. Windows плагины ограничивают запуск одним экземпляром и сохраняют положение, размер и состояние максимизации окна. [Руководство по упаковке](../development/packaging.md)

@@ -16,6 +16,10 @@
 
 TanStack Query 5.108.7 и Zustand 5.1.0 проверены с React 19.3.1, TypeScript 7.0.2 и Vite 8.4.2. Inter Variable и JetBrains Mono Variable закреплены на Fontsource 5.3.1. Vite собирает четыре WOFF2-подмножества для кириллицы и латиницы вместе с лицензиями. Системные цветовые режимы, `light-dark()`, HTML `dialog` и CSS-переходы проверены в Windows WebView2 Evergreen. [Результаты Phase 2A](../PROGRESS.md#phase-2a--design-system--app-shell).
 
+## Appearance Studio в Phase 2C
+
+Студия использует существующие React, Tauri IPC, WebView2, FastAPI, Pydantic, SQLAlchemy Core и Alembic с теми же lock-файлами. В WebView2 на Windows 11 проверены вложенная цветовая схема для предпросмотра, нативные контролы, система токенов CSS и приоритет системного reduced motion. Миграция SQLite проверена с предыдущими ревизиями и при отказе записи. [Результаты Phase 2C](../PROGRESS.md#phase-2c--appearance-studio).
+
 ## Компоненты следующих этапов
 
 | Область | Выбранное семейство или кандидат | Что осталось проверить |

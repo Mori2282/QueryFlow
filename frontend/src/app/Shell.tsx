@@ -9,13 +9,13 @@ const pages = {
   overview: "workspace",
   sources: "database",
   settings: "settings",
+  appearance: "palette",
   system: "activity",
 } as const;
 const future = {
   schema: "schema",
   ai: "spark",
   reports: "reports",
-  appearance: "palette",
 } as const satisfies Record<string, IconName>;
 
 export function Shell({

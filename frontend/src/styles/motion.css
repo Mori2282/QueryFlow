@@ -1,10 +1,14 @@
-:root {
-  --motion-intensity: 1;
+:root,
+.studio-preview {
+  --motion-intensity: var(--profile-rate, 1);
+  --motion-effects: var(--profile-effects, 1);
   --duration-instant: 0ms;
   --duration-fast: calc(140ms * var(--motion-intensity));
   --duration-normal: calc(220ms * var(--motion-intensity));
   --duration-slow: calc(310ms * var(--motion-intensity));
   --duration-cinematic: calc(440ms * var(--motion-intensity));
+  --duration-page: calc(var(--duration-normal) * var(--page-motion, 1));
+  --duration-page-slow: calc(var(--duration-slow) * var(--page-motion, 1));
   --ease-standard: cubic-bezier(0.2, 0, 0.2, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -14,18 +18,22 @@
   --spring-damping: 28;
   --spring-mass: 1;
   --stagger-delay: calc(38ms * var(--motion-intensity));
-  --hover-scale: 1.015;
-  --press-scale: 0.98;
-  --hover-elevation: -2px;
+  --hover-scale: calc(1 + 0.015 * var(--motion-effects));
+  --press-scale: calc(1 - 0.02 * var(--motion-effects));
+  --hover-elevation: calc(-2px * var(--motion-effects));
 }
 
-:root[data-motion="static"] {
+:root[data-motion="static"],
+:root[data-motion="static"] .studio-preview {
   --motion-intensity: 0;
+  --motion-effects: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root,
+  .studio-preview {
     --motion-intensity: 0;
+    --motion-effects: 0;
   }
 }
 

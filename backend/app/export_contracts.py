@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from app.api.contracts import DEFAULT_APPEARANCE
 from app.main import create_app
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,7 +20,11 @@ def type_name(schema: dict[str, Any], *, rust: bool) -> str:
         return f"Vec<{item}>" if rust else f"{item}[]"
     if schema["type"] == "string" and "const" in schema and not rust:
         return json.dumps(schema["const"])
-    primitives = {"string": ("string", "String"), "boolean": ("boolean", "bool")}
+    primitives = {
+        "string": ("string", "String"),
+        "boolean": ("boolean", "bool"),
+        "integer": ("number", "i64"),
+    }
     return primitives[schema["type"]][int(rust)]
 
 
@@ -78,6 +83,22 @@ where
             else f"export interface {name}"
         )
         blocks.append(declaration + " {\n" + "\n".join(fields) + "\n}")
+    if not rust:
+        defaults = DEFAULT_APPEARANCE.model_dump(mode="json")
+        values = "\n".join(
+            f"  {key}: {json.dumps(value)}," for key, value in defaults.items()
+        )
+        blocks.append(
+            f"export const defaultAppearance: Readonly<Appearance> = {{\n{values}\n}};"
+        )
+        ranges = [
+            f"  {key}: [{field['minimum']}, {field['maximum']}],"
+            for key, field in schemas["Appearance"]["properties"].items()
+            if field.get("type") == "integer"
+        ]
+        blocks.append(
+            "export const appearanceRanges = {\n" + "\n".join(ranges) + "\n} as const;"
+        )
     return "\n\n".join(blocks) + "\n"
 
 

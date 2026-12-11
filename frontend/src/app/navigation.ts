@@ -6,6 +6,7 @@ export const pageLinks = {
   overview: "#/overview",
   sources: "#/sources",
   settings: "#/settings",
+  appearance: "#/appearance",
   system: "#/system",
 } as const;
 

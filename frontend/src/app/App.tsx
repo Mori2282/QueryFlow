@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
+import { defaultAppearance } from "../api/contracts";
 import { BrandMark } from "../components/Icon";
 import { Spinner } from "../components/ui";
+import { AppearanceStudio } from "./AppearanceStudio";
+import { appearanceStyle } from "./appearance";
 import { coreMessages } from "./core-labels";
 import { DataSources } from "./DataSources";
 import { messages } from "./labels";
@@ -17,6 +20,7 @@ export function App() {
   const settings = useSettings(runtime.status === "ready");
   const locale = settings.data?.locale ?? "ru";
   const theme = settings.data?.theme ?? "system";
+  const appearance = settings.data?.appearance ?? defaultAppearance;
   const labels = messages[locale];
   const content = coreMessages[locale];
   const initialized =
@@ -31,6 +35,15 @@ export function App() {
     document.documentElement.lang = locale;
     document.documentElement.dataset.theme = theme;
   }, [initialized, locale, theme]);
+
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    for (const [property, value] of Object.entries(
+      appearanceStyle(appearance),
+    )) {
+      style.setProperty(property, String(value));
+    }
+  }, [appearance]);
 
   useLayoutEffect(() => {
     if (!initialized || previous.current === page) return;
@@ -76,6 +89,14 @@ export function App() {
         content={content.settings}
         settings={settings}
         runtime={runtime}
+      />
+    ),
+    appearance: (
+      <AppearanceStudio
+        labels={labels}
+        locale={locale}
+        settings={settings}
+        runtime={runtime.status}
       />
     ),
     system: (
