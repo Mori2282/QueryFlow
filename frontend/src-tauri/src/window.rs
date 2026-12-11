@@ -1,5 +1,11 @@
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri_plugin_window_state::{StateFlags, WindowExt};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, SM_CXSMICON, SM_CYSMICON,
+    SendMessageW, WM_SETICON,
+};
 
 pub(crate) const PERSISTED_STATE: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
@@ -13,6 +19,25 @@ pub(crate) fn set_app_id(identifier: &str) {
     };
     if result < 0 {
         eprintln!("QueryFlow could not assign its Windows taskbar identity");
+    }
+}
+
+pub(crate) fn set_small_icon(window: HWND) {
+    let resource = tauri::utils::platform::WINDOWS_APP_ICON_RESOURCE_ID;
+    // Load the small frame directly. The shared handle belongs to Windows.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        let icon = LoadImageW(
+            module,
+            usize::from(resource) as _,
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_SHARED,
+        );
+        if !icon.is_null() {
+            SendMessageW(window, WM_SETICON, ICON_SMALL as _, icon as _);
+        }
     }
 }
 

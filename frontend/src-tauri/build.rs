@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-changed=icons/icon.ico");
     let manifest = tauri_build::AppManifest::new().commands(&[
         "get_system_info",
         "get_settings",

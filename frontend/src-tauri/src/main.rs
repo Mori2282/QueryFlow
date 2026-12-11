@@ -41,6 +41,9 @@ fn main() -> tauri::Result<()> {
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window::restore(&window);
+                if let Ok(handle) = window.hwnd() {
+                    window::set_small_icon(handle.0);
+                }
             }
             let data_dir = app.path().app_data_dir()?;
             #[cfg(debug_assertions)]

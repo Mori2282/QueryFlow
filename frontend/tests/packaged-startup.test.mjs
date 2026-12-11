@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 const endpoint = "http://127.0.0.1:9231";
 const output = new URL("../../docs/screenshots/phase-2d/", import.meta.url);
+const expectedVersion = JSON.parse(
+  await readFile(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 
 async function until(probe) {
   const deadline = Date.now() + 16_000;
@@ -229,7 +232,7 @@ test("installed QueryFlow boot, IPC and first screen", {
     const info = await evaluate(
       "window.__TAURI_INTERNALS__.invoke('get_system_info')",
     );
-    assert.equal(info.app_version, "0.2.0");
+    assert.equal(info.app_version, expectedVersion);
     assert.equal(info.storage, "ready");
     const first = mode === "welcome";
     assert.equal(settings.onboarding_completed, !first);

@@ -3,12 +3,15 @@
     "active": true,
     "targets": ["nsis"],
     "externalBin": ["binaries/queryflow-backend"],
+    "resources": { "icons/icon.ico": "queryflow-spatial.ico" },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
         "startMenuFolder": "QueryFlow",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "installer/icon-refresh.nsh"
       }
     }
   }
