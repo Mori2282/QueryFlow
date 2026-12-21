@@ -24,7 +24,49 @@ export interface Appearance {
   page_transitions: boolean;
 }
 
+export type Authentication = "password" | "integrated" | "none";
+
 export type Confidence = "low" | "medium" | "high";
+
+export interface ConnectionFileChoice {
+  id: string;
+  file_name: string;
+}
+
+export interface ConnectionFileRequest {
+  path: string;
+}
+
+export type ConnectionKind = "postgresql" | "sql_server" | "sqlite";
+
+export interface ConnectionProfile {
+  id: string;
+  revision: number;
+  settings: ProfileSettings;
+  file_name: string | null;
+  state: ConnectionState;
+}
+
+export type ConnectionState = "unverified";
+
+export interface CredentialInput {
+  revision: number;
+  password: string;
+  storage: CredentialStorage;
+}
+
+export interface CredentialState {
+  status: CredentialStatus;
+}
+
+export type CredentialStatus =
+  | "not_required"
+  | "missing"
+  | "stored"
+  | "session"
+  | "unavailable";
+
+export type CredentialStorage = "windows" | "session";
 
 export type Density = "compact" | "comfortable" | "spacious";
 
@@ -158,6 +200,38 @@ export type ObjectKind =
   | "listener"
   | "file";
 
+export interface ProfileDeletion {
+  id: string;
+}
+
+export interface ProfileInput {
+  settings: ProfileSettings;
+  file_selection_id?: string | null;
+}
+
+export interface ProfileSettings {
+  kind: ConnectionKind;
+  name: string;
+  timeout_seconds: number;
+  auth: Authentication;
+  tls: TlsVerification;
+  host?: string | null;
+  port?: number | null;
+  instance?: string | null;
+  database?: string | null;
+  username?: string | null;
+}
+
+export interface ProfileUpdate {
+  settings: ProfileSettings;
+  file_selection_id?: string | null;
+  revision: number;
+}
+
+export interface ProfileVersion {
+  revision: number;
+}
+
 export interface SettingsPatch {
   theme?: Theme;
   locale?: Locale;
@@ -186,6 +260,8 @@ export interface SystemInfo {
 }
 
 export type Theme = "system" | "light" | "dark";
+
+export type TlsVerification = "full" | "ca" | "none";
 
 export const defaultAppearance: Readonly<Appearance> = {
   accent: "#a58aff",

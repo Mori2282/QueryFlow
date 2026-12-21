@@ -90,8 +90,13 @@ where
             else:
                 optional = "" if field in mandatory else "?"
                 fields.append(f"  {field}{optional}: {field_type};")
+        traits = "Deserialize, Serialize"
+        if not any(
+            field.get("format") == "password" for field in schema["properties"].values()
+        ):
+            traits = f"Debug, {traits}"
         declaration = (
-            f"#[derive(Debug, Deserialize, Serialize)]\n#[serde(deny_unknown_fields)]\npub(crate) struct {name}"
+            f"#[derive({traits})]\n#[serde(deny_unknown_fields)]\npub(crate) struct {name}"
             if rust
             else f"export interface {name}"
         )

@@ -1,11 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  ConnectionFileChoice,
+  ConnectionProfile,
+  CredentialInput,
+  CredentialState,
   DiscoverySelection,
   DiscoverySnapshot,
   ErrorDetail,
   ErrorResponse,
   FilePickKind,
+  ProfileDeletion,
+  ProfileInput,
+  ProfileUpdate,
+  ProfileVersion,
   SettingsPatch,
   SystemInfo,
 } from "./contracts";
@@ -54,6 +62,68 @@ export function selectDiscoveryFiles(
 ): Promise<DiscoverySnapshot | null> {
   // Keep the modal outside the request queue. Runtime health and job polling stay responsive.
   return invoke<DiscoverySnapshot | null>("select_discovery_files", { kind });
+}
+
+export function listConnectionProfiles(): Promise<ConnectionProfile[]> {
+  return fromDesktop(() =>
+    invoke<ConnectionProfile[]>("list_connection_profiles"),
+  );
+}
+
+export function createConnectionProfile(
+  value: ProfileInput,
+): Promise<ConnectionProfile> {
+  return fromDesktop(() =>
+    invoke<ConnectionProfile>("create_connection_profile", { value }),
+  );
+}
+
+export function updateConnectionProfile(
+  id: string,
+  value: ProfileUpdate,
+): Promise<ConnectionProfile> {
+  return fromDesktop(() =>
+    invoke<ConnectionProfile>("update_connection_profile", { id, value }),
+  );
+}
+
+export function deleteConnectionProfile(
+  id: string,
+  value: ProfileVersion,
+): Promise<ProfileDeletion> {
+  return fromDesktop(() =>
+    invoke<ProfileDeletion>("delete_connection_profile", { id, value }),
+  );
+}
+
+export function getConnectionCredentialState(
+  id: string,
+): Promise<CredentialState> {
+  return fromDesktop(() =>
+    invoke<CredentialState>("get_connection_credential_state", { id }),
+  );
+}
+
+export function setConnectionCredential(
+  id: string,
+  value: CredentialInput,
+): Promise<CredentialState> {
+  return fromDesktop(() =>
+    invoke<CredentialState>("set_connection_credential", { id, value }),
+  );
+}
+
+export function clearConnectionCredential(
+  id: string,
+  value: ProfileVersion,
+): Promise<CredentialState> {
+  return fromDesktop(() =>
+    invoke<CredentialState>("clear_connection_credential", { id, value }),
+  );
+}
+
+export function selectConnectionSqliteFile(): Promise<ConnectionFileChoice | null> {
+  return invoke<ConnectionFileChoice | null>("select_connection_sqlite_file");
 }
 
 function isDetail(item: unknown): item is ErrorDetail {

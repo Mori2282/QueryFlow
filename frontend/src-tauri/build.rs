@@ -8,6 +8,14 @@ fn main() {
         "get_discovery",
         "cancel_discovery",
         "select_discovery_files",
+        "list_connection_profiles",
+        "create_connection_profile",
+        "update_connection_profile",
+        "delete_connection_profile",
+        "get_connection_credential_state",
+        "set_connection_credential",
+        "clear_connection_credential",
+        "select_connection_sqlite_file",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build QueryFlow Tauri metadata");

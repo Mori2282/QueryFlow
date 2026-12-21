@@ -29,6 +29,14 @@ fn main() -> tauri::Result<()> {
             backend::get_discovery,
             backend::cancel_discovery,
             backend::select_discovery_files,
+            backend::profiles::list_connection_profiles,
+            backend::profiles::create_connection_profile,
+            backend::profiles::update_connection_profile,
+            backend::profiles::delete_connection_profile,
+            backend::profiles::get_connection_credential_state,
+            backend::profiles::set_connection_credential,
+            backend::profiles::clear_connection_credential,
+            backend::profiles::select_connection_sqlite_file,
         ]);
     #[cfg(windows)]
     let builder = builder

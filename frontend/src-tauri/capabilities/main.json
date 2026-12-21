@@ -8,6 +8,14 @@
     "allow-start-discovery",
     "allow-get-discovery",
     "allow-cancel-discovery",
-    "allow-select-discovery-files"
+    "allow-select-discovery-files",
+    "allow-list-connection-profiles",
+    "allow-create-connection-profile",
+    "allow-update-connection-profile",
+    "allow-delete-connection-profile",
+    "allow-get-connection-credential-state",
+    "allow-set-connection-credential",
+    "allow-clear-connection-credential",
+    "allow-select-connection-sqlite-file"
   ]
 }

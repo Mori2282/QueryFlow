@@ -80,6 +80,41 @@ fn discovery_request_checks_uuid_and_authorizes_fixed_cancel_route() {
 }
 
 #[test]
+fn profile_list_is_typed_and_uses_a_fixed_authenticated_route() {
+    let (port, worker) = server("200 OK", "[]", Duration::ZERO);
+    let profiles = BackendClient::new(port, "test-token")
+        .unwrap()
+        .list_profiles()
+        .unwrap();
+    assert!(profiles.is_empty());
+    let request = worker.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with("get /api/v1/connection-profiles http/1.1"));
+    assert!(request.contains("authorization: bearer test-token"));
+    assert!(!request.contains("origin:"));
+}
+
+#[test]
+fn rejected_credential_payload_and_profile_id_do_not_echo_input() {
+    let invalid = tauri::ipc::InvokeBody::Json(serde_json::json!({
+        "revision": 1, "password": "discard-input", "storage": "discard-input",
+    }));
+    let result = profiles::decode::<contracts::CredentialInput>(&invalid);
+    let Err(error) = result else {
+        panic!("accepted invalid storage mode")
+    };
+    assert_eq!(error.code, "validation_error");
+    assert!(
+        !serde_json::to_string(&error)
+            .unwrap()
+            .contains("discard-input")
+    );
+    assert_eq!(
+        profiles::profile_id("../settings").unwrap_err().code,
+        "validation_error"
+    );
+}
+
+#[test]
 fn missing_listener_is_unavailable() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

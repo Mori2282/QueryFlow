@@ -39,6 +39,16 @@ pub(crate) struct Appearance {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum Authentication {
+    #[serde(rename = "password")]
+    Password,
+    #[serde(rename = "integrated")]
+    Integrated,
+    #[serde(rename = "none")]
+    None,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) enum Confidence {
     #[serde(rename = "low")]
     Low,
@@ -46,6 +56,81 @@ pub(crate) enum Confidence {
     Medium,
     #[serde(rename = "high")]
     High,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConnectionFileChoice {
+    pub(crate) id: String,
+    pub(crate) file_name: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConnectionFileRequest {
+    pub(crate) path: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ConnectionKind {
+    #[serde(rename = "postgresql")]
+    Postgresql,
+    #[serde(rename = "sql_server")]
+    SqlServer,
+    #[serde(rename = "sqlite")]
+    Sqlite,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConnectionProfile {
+    pub(crate) id: String,
+    pub(crate) revision: i64,
+    pub(crate) settings: ProfileSettings,
+    pub(crate) file_name: Option<String>,
+    pub(crate) state: ConnectionState,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ConnectionState {
+    #[serde(rename = "unverified")]
+    Unverified,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CredentialInput {
+    pub(crate) revision: i64,
+    pub(crate) password: String,
+    pub(crate) storage: CredentialStorage,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CredentialState {
+    pub(crate) status: CredentialStatus,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum CredentialStatus {
+    #[serde(rename = "not_required")]
+    NotRequired,
+    #[serde(rename = "missing")]
+    Missing,
+    #[serde(rename = "stored")]
+    Stored,
+    #[serde(rename = "session")]
+    Session,
+    #[serde(rename = "unavailable")]
+    Unavailable,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum CredentialStorage {
+    #[serde(rename = "windows")]
+    Windows,
+    #[serde(rename = "session")]
+    Session,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -290,6 +375,48 @@ pub(crate) enum ObjectKind {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ProfileDeletion {
+    pub(crate) id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileInput {
+    pub(crate) settings: ProfileSettings,
+    pub(crate) file_selection_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileSettings {
+    pub(crate) kind: ConnectionKind,
+    pub(crate) name: String,
+    pub(crate) timeout_seconds: i64,
+    pub(crate) auth: Authentication,
+    pub(crate) tls: TlsVerification,
+    pub(crate) host: Option<String>,
+    pub(crate) port: Option<i64>,
+    pub(crate) instance: Option<String>,
+    pub(crate) database: Option<String>,
+    pub(crate) username: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileUpdate {
+    pub(crate) settings: ProfileSettings,
+    pub(crate) file_selection_id: Option<String>,
+    pub(crate) revision: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileVersion {
+    pub(crate) revision: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SettingsPatch {
     #[serde(
         default,
@@ -368,4 +495,14 @@ pub(crate) enum Theme {
     Light,
     #[serde(rename = "dark")]
     Dark,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum TlsVerification {
+    #[serde(rename = "full")]
+    Full,
+    #[serde(rename = "ca")]
+    Ca,
+    #[serde(rename = "none")]
+    None,
 }

@@ -1,4 +1,5 @@
 mod contracts;
+pub(crate) mod profiles;
 
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -182,6 +183,21 @@ fn unavailable() -> ErrorResponse {
     )
 }
 
+#[cfg(windows)]
+fn picker_error(error: crate::file_picker::PickerError) -> ErrorResponse {
+    use crate::file_picker::PickerError;
+    match error {
+        PickerError::Busy => {
+            local_error("file_picker_busy", "The file dialog is already open.", true)
+        }
+        PickerError::Unavailable => local_error(
+            "file_picker_unavailable",
+            "The file dialog is unavailable.",
+            false,
+        ),
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct BackendSession {
     connection: Arc<Mutex<Connection>>,
@@ -363,19 +379,12 @@ pub(crate) async fn select_discovery_files(
 ) -> Result<Option<DiscoverySnapshot>, ErrorResponse> {
     #[cfg(windows)]
     {
-        use crate::file_picker::{PickerError, choose};
-        let selection = choose(window, matches!(kind, FilePickKind::Directory))
-            .await
-            .map_err(|error| match error {
-                PickerError::Busy => {
-                    local_error("file_picker_busy", "The file dialog is already open.", true)
-                }
-                PickerError::Unavailable => local_error(
-                    "file_picker_unavailable",
-                    "The file dialog is unavailable.",
-                    false,
-                ),
-            })?;
+        use crate::file_picker::{PickerMode, choose};
+        let mode = match kind {
+            FilePickKind::File => PickerMode::Discovery,
+            FilePickKind::Directory => PickerMode::Directory,
+        };
+        let selection = choose(window, mode).await.map_err(picker_error)?;
         let Some(path) = selection else {
             return Ok(None);
         };

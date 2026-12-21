@@ -40,9 +40,15 @@ pub(crate) enum PickerError {
     Unavailable,
 }
 
+pub(crate) enum PickerMode {
+    Discovery,
+    Directory,
+    Sqlite,
+}
+
 pub(crate) async fn choose(
     window: WebviewWindow,
-    folder: bool,
+    mode: PickerMode,
 ) -> Result<Option<String>, PickerError> {
     if OPEN.swap(true, Ordering::AcqRel) {
         return Err(PickerError::Busy);
@@ -57,8 +63,7 @@ pub(crate) async fn choose(
                 .hwnd()
                 .map_err(|_| PickerError::Unavailable)
                 .and_then(|handle| {
-                    choose_on_ui_thread(HWND(handle.0), folder)
-                        .map_err(|_| PickerError::Unavailable)
+                    choose_on_ui_thread(HWND(handle.0), mode).map_err(|_| PickerError::Unavailable)
                 });
             let _ = sender.send(result);
         })
@@ -70,13 +75,14 @@ pub(crate) async fn choose(
     .map_err(|_| PickerError::Unavailable)??
 }
 
-fn choose_on_ui_thread(owner: HWND, folder: bool) -> windows::core::Result<Option<String>> {
+fn choose_on_ui_thread(owner: HWND, mode: PickerMode) -> windows::core::Result<Option<String>> {
     // The modal owns the main HWND. All COM objects are created and released on the UI thread.
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let _apartment = ComApartment;
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        let folder = matches!(mode, PickerMode::Directory);
         let options = FOS_FORCEFILESYSTEM
             | FOS_PATHMUSTEXIST
             | FOS_DONTADDTORECENT
@@ -89,10 +95,18 @@ fn choose_on_ui_thread(owner: HWND, folder: bool) -> windows::core::Result<Optio
             };
         dialog.SetOptions(options)?;
         if !folder {
-            dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
-                pszName: w!("SQLite, Excel, CSV"),
-                pszSpec: w!("*.db;*.sqlite;*.sqlite3;*.xlsx;*.xls;*.csv"),
-            }])?;
+            let filter = if matches!(mode, PickerMode::Sqlite) {
+                COMDLG_FILTERSPEC {
+                    pszName: w!("SQLite"),
+                    pszSpec: w!("*.db;*.sqlite;*.sqlite3"),
+                }
+            } else {
+                COMDLG_FILTERSPEC {
+                    pszName: w!("SQLite, Excel, CSV"),
+                    pszSpec: w!("*.db;*.sqlite;*.sqlite3;*.xlsx;*.xls;*.csv"),
+                }
+            };
+            dialog.SetFileTypes(&[filter])?;
         }
         if let Err(error) = dialog.Show(Some(owner)) {
             if error.code().0 as u32 == 0x800704C7 {
