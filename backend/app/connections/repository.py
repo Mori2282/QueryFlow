@@ -152,3 +152,13 @@ class ProfileRepository:
             if self._get(connection, id).profile.revision != revision:
                 raise ProfileConflict
             connection.execute(profiles.delete().where(profiles.c.id == str(id)))
+
+    def mark_credential(self, id: UUID, revision: int, managed: bool) -> None:
+        with self._transaction(write=True) as connection:
+            if self._get(connection, id).profile.revision != revision:
+                raise ProfileConflict
+            connection.execute(
+                profiles.update()
+                .where(profiles.c.id == str(id))
+                .values(credential_managed=managed)
+            )

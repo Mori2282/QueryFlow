@@ -6,9 +6,20 @@ from threading import RLock
 from time import monotonic
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SecretStr
 
+from app.connections.credentials import (
+    CredentialInput,
+    CredentialNotRequired,
+    CredentialState,
+    CredentialStatus,
+    CredentialStorage,
+    CredentialStore,
+    CredentialUnavailable,
+    WindowsCredentialStore,
+)
 from app.connections.domain import (
+    Authentication,
     ConnectionKind,
     ConnectionProfile,
     ProfileInput,
@@ -66,11 +77,16 @@ class ConnectionManager:
         repository: ProfileRepository,
         *,
         verify_file: Callable[[Path], Path] = verify_sqlite,
+        credentials: CredentialStore | None = None,
     ) -> None:
         self.repository = repository
         self._lock = RLock()
         self._files: dict[UUID, FileGrant] = {}
         self._verify_file = verify_file
+        self._credentials = (
+            credentials if credentials is not None else WindowsCredentialStore()
+        )
+        self._session: dict[UUID, SecretStr] = {}
 
     def select_file(self, path: Path) -> ConnectionFileChoice:
         verified = self._verify_file(path)
@@ -116,10 +132,65 @@ class ConnectionManager:
             previous = self._current(id, value.revision)
             if previous.profile.settings.kind != value.settings.kind:
                 raise ProfileConflict
+            path = self._file_for(value, previous.path)
+            if (
+                previous.profile.settings.credential_scope()
+                != value.settings.credential_scope()
+            ):
+                self._forget(previous)
             return self.repository.update(
-                id, value.revision, value.settings, self._file_for(value, previous.path)
+                id, value.revision, value.settings, path
             ).profile
 
     def delete(self, id: UUID, revision: int) -> None:
         with self._lock:
+            self._forget(self._current(id, revision))
             self.repository.delete(id, revision)
+
+    def credential_state(self, id: UUID) -> CredentialState:
+        with self._lock:
+            current = self.repository.get(id)
+            status = CredentialStatus.NOT_REQUIRED
+            if current.profile.settings.auth is Authentication.PASSWORD:
+                status = CredentialStatus.MISSING
+                if id in self._session:
+                    status = CredentialStatus.SESSION
+                elif current.credential_managed:
+                    try:
+                        if self._credentials.contains(id):
+                            status = CredentialStatus.STORED
+                    except CredentialUnavailable:
+                        status = CredentialStatus.UNAVAILABLE
+            return CredentialState(status=status)
+
+    def set_credential(self, id: UUID, value: CredentialInput) -> CredentialState:
+        with self._lock:
+            current = self._current(id, value.revision)
+            if current.profile.settings.auth is not Authentication.PASSWORD:
+                raise CredentialNotRequired
+            if value.storage is CredentialStorage.SESSION:
+                self._session[id] = value.password
+                return CredentialState(status=CredentialStatus.SESSION)
+            if not current.credential_managed:
+                self.repository.mark_credential(id, value.revision, True)
+            self._credentials.save(id, value.password)
+            self._session.pop(id, None)
+            return CredentialState(status=CredentialStatus.STORED)
+
+    def _forget(self, current: StoredProfile) -> None:
+        id = current.profile.id
+        if current.credential_managed:
+            self._credentials.delete(id)
+            self.repository.mark_credential(id, current.profile.revision, False)
+        self._session.pop(id, None)
+
+    def clear_credential(self, id: UUID, revision: int) -> CredentialState:
+        with self._lock:
+            current = self._current(id, revision)
+            self._forget(current)
+            return self.credential_state(id)
+
+    def close(self) -> None:
+        with self._lock:
+            self._session.clear()
+            self._files.clear()
