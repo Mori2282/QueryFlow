@@ -20,7 +20,6 @@ import { Icon } from "../components/Icon";
 import { Button, Card } from "../components/ui";
 import { active, DiscoveryResults } from "./DiscoveryResults";
 import { discoveryLabels } from "./discovery-labels";
-import { ManualConnection } from "./ManualConnection";
 import type { RuntimeStatus } from "./runtime";
 
 const methods: DiscoveryMethod[] = [
@@ -43,13 +42,11 @@ const useSessionJob = create<{ id: string | null; files: DiscoveryResult[] }>(
 export function DiscoveryPanel({
   locale,
   runtime,
-  manualOpen,
-  onManualClose,
+  onProfile,
 }: {
   locale: Locale;
   runtime: RuntimeStatus;
-  manualOpen: boolean;
-  onManualClose: () => void;
+  onProfile: (source: DiscoveryResult) => void;
 }) {
   const text = discoveryLabels[locale];
   const title = useId();
@@ -99,27 +96,8 @@ export function DiscoveryPanel({
   const lost =
     job.isError && describeError(job.error).code === "discovery_not_found";
   const running = start.isPending || pick.isPending || searching;
-  const sqlite = Array.from(
-    new Map(
-      [...files, ...(report?.sources ?? [])]
-        .filter(
-          (entry) =>
-            entry.source_type === "sqlite" && entry.metadata?.format_verified,
-        )
-        .map((entry) => [entry.id, entry]),
-    ).values(),
-  );
-
   return (
     <>
-      <ManualConnection
-        locale={locale}
-        candidates={sqlite}
-        pick={() => pick.mutate("file")}
-        busy={!ready || running}
-        open={manualOpen}
-        onClose={onManualClose}
-      />
       <div className="sources-tools">
         <Card glass className="discovery-panel" aria-labelledby={title}>
           <div className="discovery-heading">
@@ -316,6 +294,7 @@ export function DiscoveryPanel({
         starting={start.isPending}
         issue={issue ? describeError(issue).code : undefined}
         files={files}
+        onProfile={ready ? onProfile : undefined}
         onSelect={(source) =>
           useSessionJob.setState((state) => ({
             files: state.files.some((item) => item.id === source.id)

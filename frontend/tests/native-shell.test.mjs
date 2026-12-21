@@ -398,33 +398,53 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
 
     if (process.env.QUERYFLOW_QA_DISCOVERY === "1") {
       await t.test(
-        "manual connection draft works before any discovery",
+        "a manual SQL Server profile saves before any discovery",
         async () => {
-          await go("#/sources", ".manual-connection");
+          await go("#/sources", "[data-action=manual-source]:enabled");
           await evaluate(
             "document.querySelector('[data-action=manual-source]').focus()",
           );
           await press("Enter", 13);
           await waitFor("document.querySelector('.manual-connection[open]')");
-          await setInput('[name="manual-name"]', "Synthetic source");
+          const name = `Synthetic source ${Date.now()}`;
+          await setInput('[name="manual-name"]', name);
           await setInput(
             '[name="manual-host"]',
             "https://invalid.example/path",
           );
           await setInput('[name="manual-database"]', "sample");
+          await setInput('[name="manual-username"]', "reader");
           await click(".manual-form [type=submit]");
           await waitFor("document.querySelector('.manual-form [role=alert]')");
           await setSelect('[name="manual-kind"]', "sql_server");
           await setInput('[name="manual-host"]', "db.example");
+          await setInput('[name="manual-database"]', "sample");
           await setInput('[name="manual-instance"]', "TEST");
           await setSelect('[name="manual-auth"]', "integrated");
           await click(".manual-form [type=submit]");
-          await waitFor("document.querySelector('.manual-preview')");
-          assert.match(
-            await evaluate(
-              "document.querySelector('.manual-preview').textContent",
-            ),
-            /Synthetic source.*db\.example.*TEST.*Windows/,
+          await waitFor(
+            `!document.querySelector('.manual-connection[open]') && document.querySelector('.connection-profile-list')?.textContent.includes(${JSON.stringify(name)})`,
+          );
+          const value = await evaluate(`(async () => {
+            for (let attempt = 0; attempt < 20; attempt++) {
+              try {
+                const profiles = await window.__TAURI_INTERNALS__.invoke('list_connection_profiles');
+                return profiles.find(item => item.settings.name === ${JSON.stringify(name)});
+              } catch (error) {
+                if (error.code !== 'backend_busy') throw error;
+                await new Promise(resolve => setTimeout(resolve, 50));
+              }
+            }
+          })()`);
+          assert.deepEqual(
+            [
+              value.settings.host,
+              value.settings.instance,
+              value.settings.port,
+              value.settings.auth,
+              value.state,
+            ],
+            ["db.example", "TEST", null, "integrated", "unverified"],
           );
           assert.equal(
             await evaluate(
@@ -432,9 +452,64 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
             ),
             false,
           );
+          await click("[data-action=manual-source]");
+          await waitFor("document.querySelector('.manual-connection[open]')");
           await press("Escape", 27);
           await waitFor(
             "!document.querySelector('.manual-connection[open]') && document.activeElement.matches('[data-action=manual-source]')",
+          );
+        },
+      );
+
+      await t.test(
+        "PostgreSQL profile edits and session password stay local",
+        async () => {
+          await savePreferences("light", "en");
+          await go("#/sources", "[data-action=manual-source]:enabled");
+          await click("[data-action=manual-source]");
+          await waitFor("document.querySelector('.manual-connection[open]')");
+          await setInput('[name="manual-name"]', "Local warehouse");
+          await setInput('[name="manual-host"]', "warehouse.example");
+          await setInput('[name="manual-database"]', "inventory");
+          await setInput('[name="manual-username"]', "reader");
+          await click(".manual-form [type=submit]");
+          await waitFor(
+            "document.querySelector('.connection-credentials input[type=password]')",
+          );
+          await setSelect(".connection-credentials select", "session");
+          await setInput(
+            ".connection-credentials input[type=password]",
+            "native-fixture-secret",
+          );
+          await click(".connection-credentials [type=submit]");
+          await waitFor(
+            "document.querySelector('.connection-credentials [role=status]')?.textContent === 'Available in this session'",
+          );
+          assert.equal(
+            await evaluate(
+              "document.querySelector('.connection-credentials input').value",
+            ),
+            "",
+          );
+          await click(".connection-credentials button.button--quiet");
+          await waitFor(
+            "document.querySelector('.connection-credentials [role=status]')?.textContent === 'No password saved'",
+          );
+          await setInput('[name="manual-name"]', "Inventory warehouse");
+          await click(".manual-form [type=submit]");
+          await waitFor(
+            "document.querySelector('.connection-profile-list')?.textContent.includes('Inventory warehouse')",
+          );
+          await press("Escape", 27);
+          await waitFor("!document.querySelector('.manual-connection[open]')");
+          await click(
+            '.connection-profile-list button[aria-label$="Inventory warehouse"]',
+          );
+          await waitFor("document.querySelector('.manual-connection[open]')");
+          await click(".manual-form button.button--quiet");
+          await click("[data-action=confirm-profile-delete]");
+          await waitFor(
+            "!document.querySelector('.connection-profile-list')?.textContent.includes('Inventory warehouse')",
           );
         },
       );

@@ -397,6 +397,50 @@ details[open] > .discovery-result-row > svg {
   margin: var(--space-1) 0;
 }
 
+.connection-profiles {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--source-light), var(--frosted-light), var(--surface-glass);
+}
+.connection-profiles > p {
+  color: var(--text-muted);
+  font-size: var(--type-secondary);
+}
+.connection-profile-list {
+  display: grid;
+  inline-size: 100%;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connection-profile-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+.connection-credentials {
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+}
+.connection-credentials h3 {
+  margin: 0;
+  font-size: var(--type-card);
+}
+.connection-file-name {
+  overflow-wrap: anywhere;
+}
+.connection-delete {
+  border-color: color-mix(in srgb, var(--danger) 36%, var(--line));
+}
+
 .sources-page .button--primary:enabled svg {
   color: var(--accent);
 }
@@ -420,5 +464,12 @@ details[open] > .discovery-result-row > svg {
   .discovery-result-row > svg {
     grid-column: 3;
     grid-row: 1;
+  }
+  .connection-profile-list > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .connection-profile-list > li :is(.source-state, .button) {
+    grid-column: 2;
+    justify-self: start;
   }
 }

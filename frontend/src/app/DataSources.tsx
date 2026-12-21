@@ -1,7 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Locale } from "../api/contracts";
+import type {
+  ConnectionProfile,
+  DiscoveryResult,
+  Locale,
+} from "../api/contracts";
+import { listConnectionProfiles } from "../api/desktop";
 import { Icon } from "../components/Icon";
 import { Button, IconButton } from "../components/ui";
+import { ConnectionEditor } from "./ConnectionEditor";
+import { ConnectionProfiles } from "./ConnectionProfiles";
+import { connectionError, connectionLabels } from "./connection-labels";
 import type { CoreLabels } from "./core-labels";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { type DiscoveryLabels, discoveryLabels } from "./discovery-labels";
@@ -115,7 +124,18 @@ export function DataSources({
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<(typeof groups)[number]>("all");
   const [selected, setSelected] = useState<Source | null>(null);
-  const [manualOpen, setManualOpen] = useState(false);
+  const [editor, setEditor] = useState<{
+    profile?: ConnectionProfile;
+    source?: DiscoveryResult;
+  }>();
+  const ready = runtime === "ready";
+  const profileText = connectionLabels[locale];
+  const profiles = useQuery({
+    queryKey: ["desktop", "connection-profiles"],
+    queryFn: listConnectionProfiles,
+    enabled: ready,
+    retry: false,
+  });
   const text = discoveryLabels[locale];
   const needle = query.trim().toLocaleLowerCase(locale);
   const sources = catalog.filter(
@@ -136,18 +156,48 @@ export function DataSources({
         <Button
           data-action="manual-source"
           aria-haspopup="dialog"
-          onClick={() => setManualOpen(true)}
+          disabled={!ready}
+          onClick={() => setEditor({})}
         >
           <Icon name="settings" />
           {text.manual}
         </Button>
       </header>
+      <ConnectionProfiles
+        text={profileText}
+        profiles={profiles.data ?? []}
+        pending={runtime === "connecting" || (ready && profiles.isPending)}
+        issue={
+          profiles.error
+            ? connectionError(profileText, profiles.error)
+            : !ready && runtime !== "connecting"
+              ? profileText.offline
+              : undefined
+        }
+        retry={
+          profiles.isError && ready
+            ? () => {
+                void profiles.refetch();
+              }
+            : undefined
+        }
+        onEdit={ready ? (profile) => setEditor({ profile }) : undefined}
+      />
       <DiscoveryPanel
         locale={locale}
         runtime={runtime}
-        manualOpen={manualOpen}
-        onManualClose={() => setManualOpen(false)}
+        onProfile={(source) => setEditor({ source })}
       />
+      {editor && (
+        <ConnectionEditor
+          locale={locale}
+          {...editor}
+          onClose={() => setEditor(undefined)}
+          onChanged={() => {
+            void profiles.refetch();
+          }}
+        />
+      )}
       <details className="integration-catalog card">
         <summary className="sources-disclosure">
           <Icon name="right" />

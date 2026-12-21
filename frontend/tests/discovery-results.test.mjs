@@ -94,3 +94,32 @@ test("a failed job and a transient request error have distinct feedback", () => 
   assert.match(markup, /role="alert"/);
   assert.match(markup, /Refresh status/);
 });
+
+test("only supported and recognized discovery results can seed profiles", () => {
+  const file = {
+    id: "fixture",
+    source_type: "sqlite",
+    object_kind: "file",
+    product_name: "SQLite",
+    status: "detected",
+    confidence: "medium",
+    methods: ["files"],
+    metadata: { file_name: "sample.sqlite", format_verified: true },
+  };
+  const renderFile = (verified) =>
+    render({
+      report: {
+        ...report,
+        found: 1,
+        sources: [
+          {
+            ...file,
+            metadata: { ...file.metadata, format_verified: verified },
+          },
+        ],
+      },
+      onProfile() {},
+    });
+  assert.match(renderFile(true), /Create profile/);
+  assert.doesNotMatch(renderFile(false), /Create profile/);
+});

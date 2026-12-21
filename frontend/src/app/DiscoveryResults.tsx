@@ -7,6 +7,7 @@ import type {
 } from "../api/contracts";
 import { Icon, type IconName } from "../components/Icon";
 import { Button, Card, ErrorState, Spinner } from "../components/ui";
+import { connectionLabels } from "./connection-labels";
 import { type DiscoveryLabels, discoveryLabels } from "./discovery-labels";
 
 export const active = (snapshot?: DiscoverySnapshot) =>
@@ -28,11 +29,15 @@ function Result({
   text,
   selected,
   onSelect,
+  onProfile,
+  profileLabel,
 }: {
   source: DiscoveryResult;
   text: DiscoveryLabels;
   selected: boolean;
   onSelect: (source: DiscoveryResult) => void;
+  onProfile?: (source: DiscoveryResult) => void;
+  profileLabel: string;
 }) {
   const hints = [
     source.instance_name,
@@ -92,6 +97,14 @@ function Result({
             </Button>
           )}
           {source.requires_configuration && <p>{text.connectionNeeded}</p>}
+          {onProfile &&
+            (source.source_type === "postgresql" ||
+              source.source_type === "sql_server" ||
+              (source.source_type === "sqlite" && verified)) && (
+              <Button aria-haspopup="dialog" onClick={() => onProfile(source)}>
+                {profileLabel}
+              </Button>
+            )}
         </div>
       </details>
     </li>
@@ -106,6 +119,7 @@ export function DiscoveryResults({
   issue,
   files,
   onSelect,
+  onProfile,
   lost,
   onRecover,
 }: {
@@ -116,6 +130,7 @@ export function DiscoveryResults({
   issue?: string;
   files: DiscoveryResult[];
   onSelect: (source: DiscoveryResult) => void;
+  onProfile?: (source: DiscoveryResult) => void;
   lost?: boolean;
   onRecover?: () => void;
 }) {
@@ -204,6 +219,8 @@ export function DiscoveryResults({
                   text={text}
                   selected={files.some((file) => file.id === source.id)}
                   onSelect={onSelect}
+                  onProfile={onProfile}
+                  profileLabel={connectionLabels[locale].add}
                 />
               ))}
             </ul>
