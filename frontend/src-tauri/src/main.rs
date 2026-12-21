@@ -22,6 +22,9 @@ fn main() -> tauri::Result<()> {
             backend::get_system_info,
             backend::get_settings,
             backend::update_settings,
+            backend::start_discovery,
+            backend::get_discovery,
+            backend::cancel_discovery,
         ]);
     #[cfg(windows)]
     let builder = builder

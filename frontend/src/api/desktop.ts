@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  DiscoverySelection,
+  DiscoverySnapshot,
   ErrorDetail,
   ErrorResponse,
   SettingsPatch,
@@ -26,6 +28,24 @@ export function getSettings(): Promise<AppSettings> {
 
 export function updateSettings(patch: SettingsPatch): Promise<AppSettings> {
   return fromDesktop(() => invoke<AppSettings>("update_settings", { patch }));
+}
+
+export function startDiscovery(
+  selection: DiscoverySelection,
+): Promise<DiscoverySnapshot> {
+  return fromDesktop(() =>
+    invoke<DiscoverySnapshot>("start_discovery", { selection }),
+  );
+}
+
+export function getDiscovery(id: string): Promise<DiscoverySnapshot> {
+  return fromDesktop(() => invoke<DiscoverySnapshot>("get_discovery", { id }));
+}
+
+export function cancelDiscovery(id: string): Promise<DiscoverySnapshot> {
+  return fromDesktop(() =>
+    invoke<DiscoverySnapshot>("cancel_discovery", { id }),
+  );
 }
 
 function isDetail(item: unknown): item is ErrorDetail {

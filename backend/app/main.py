@@ -20,7 +20,11 @@ from app.api.contracts import (
     StorageStatus,
     SystemInfo,
 )
+from app.api.discovery import DiscoveryRequestError, discovery_router
 from app.api.health import router as health_router
+from app.discovery.domain import ProviderRegistry
+from app.discovery.jobs import DiscoveryJobs
+from app.discovery.providers import platform_registry
 from app.storage import SettingsStore, StorageUnavailable
 
 
@@ -46,8 +50,16 @@ def error_response(
     )
 
 
-def create_app(*, token: str, port: int, data_dir: Path, app_version: str) -> FastAPI:
+def create_app(
+    *,
+    token: str,
+    port: int,
+    data_dir: Path,
+    app_version: str,
+    discovery_registry: ProviderRegistry | None = None,
+) -> FastAPI:
     store = SettingsStore(data_dir)
+    discovery = DiscoveryJobs(discovery_registry or platform_registry())
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -58,7 +70,10 @@ def create_app(*, token: str, port: int, data_dir: Path, app_version: str) -> Fa
         try:
             yield
         finally:
-            store.close()
+            try:
+                await discovery.close()
+            finally:
+                store.close()
 
     app = FastAPI(
         title="QueryFlow Local API",
@@ -121,6 +136,10 @@ def create_app(*, token: str, port: int, data_dir: Path, app_version: str) -> Fa
     async def validation_error(
         request: Request, error: RequestValidationError
     ) -> Response:
+        if request.url.path.startswith("/api/v1/discovery/"):
+            return error_response(
+                request, 422, "validation_error", "The discovery request is invalid."
+            )
         # Report known fields only. Validation exceptions can contain raw input.
         known = {
             "theme",
@@ -153,6 +172,14 @@ def create_app(*, token: str, port: int, data_dir: Path, app_version: str) -> Fa
             "storage_unavailable",
             "Application settings storage is unavailable.",
             retryable=store.ready,
+        )
+
+    @app.exception_handler(DiscoveryRequestError)
+    async def discovery_error(
+        request: Request, error: DiscoveryRequestError
+    ) -> Response:
+        return error_response(
+            request, error.status, error.code, error.message, retryable=error.retryable
         )
 
     @app.exception_handler(HTTPException)
@@ -194,6 +221,7 @@ def create_app(*, token: str, port: int, data_dir: Path, app_version: str) -> Fa
     def update_settings(patch: SettingsPatch) -> AppSettings:
         return store.access(patch)
 
+    api.include_router(discovery_router(discovery))
     app.include_router(health_router)
     app.include_router(api)
     return app

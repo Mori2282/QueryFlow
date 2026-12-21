@@ -24,7 +24,73 @@ export interface Appearance {
   page_transitions: boolean;
 }
 
+export type Confidence = "low" | "medium" | "high";
+
 export type Density = "compact" | "comfortable" | "spacious";
+
+export interface DiscoveryMetadata {
+  infobase_kind?: "file" | "server" | "published" | null;
+  driver_major?: 17 | 18 | null;
+  compatible_driver?: boolean | null;
+}
+
+export type DiscoveryMethod =
+  | "processes"
+  | "services"
+  | "registry"
+  | "configuration"
+  | "drivers"
+  | "listeners";
+
+export type DiscoveryMode = "combined" | "quick" | "selective";
+
+export interface DiscoveryResult {
+  id: string;
+  source_type: SourceType;
+  product_name: string;
+  object_kind: ObjectKind;
+  status: DiscoveryStatus;
+  confidence: Confidence;
+  methods: DiscoveryMethod[];
+  requires_configuration: boolean;
+  detected_at: string;
+  version?: string | null;
+  instance_name?: string | null;
+  host?: "127.0.0.1" | "::1" | null;
+  port?: number | null;
+  metadata?: DiscoveryMetadata;
+}
+
+export interface DiscoverySelection {
+  consent: boolean;
+  mode: DiscoveryMode;
+  methods: DiscoveryMethod[];
+}
+
+export interface DiscoverySnapshot {
+  id: string;
+  status: JobStatus;
+  started_at: string;
+  elapsed_ms: number;
+  methods: MethodProgress[];
+  sources: DiscoveryResult[];
+  found: number;
+  duplicates: number;
+  evidence_count: number;
+  unavailable_methods: number;
+  failed_methods: number;
+  limited: boolean;
+}
+
+export type DiscoveryStatus =
+  | "installed"
+  | "registered"
+  | "detected"
+  | "running"
+  | "stopped"
+  | "client_detected"
+  | "listening"
+  | "unsupported";
 
 export interface ErrorDetail {
   field: string;
@@ -43,9 +109,43 @@ export interface HealthResponse {
   status: "ok";
 }
 
+export type JobStatus =
+  | "running"
+  | "cancelling"
+  | "completed"
+  | "partial"
+  | "failed"
+  | "cancelled";
+
 export type Locale = "ru" | "en";
 
+export interface MethodProgress {
+  method: DiscoveryMethod;
+  status: MethodStatus;
+  elapsed_ms: number;
+  observations: number;
+}
+
+export type MethodStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "unavailable"
+  | "failed"
+  | "timed_out"
+  | "cancelled"
+  | "limited";
+
 export type MotionMode = "static" | "subtle" | "balanced" | "cinematic";
+
+export type ObjectKind =
+  | "instance"
+  | "process"
+  | "client"
+  | "driver"
+  | "platform"
+  | "infobase"
+  | "listener";
 
 export interface SettingsPatch {
   theme?: Theme;
@@ -54,6 +154,13 @@ export interface SettingsPatch {
   appearance?: Appearance;
   startup_effects?: boolean;
 }
+
+export type SourceType =
+  | "postgresql"
+  | "sql_server"
+  | "ssms"
+  | "one_c"
+  | "unknown";
 
 export type StorageStatus = "ready" | "unavailable";
 

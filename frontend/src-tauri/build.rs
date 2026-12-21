@@ -4,6 +4,9 @@ fn main() {
         "get_system_info",
         "get_settings",
         "update_settings",
+        "start_discovery",
+        "get_discovery",
+        "cancel_discovery",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build QueryFlow Tauri metadata");

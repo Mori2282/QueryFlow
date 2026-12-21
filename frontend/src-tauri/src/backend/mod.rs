@@ -12,10 +12,14 @@ use tauri::State;
 use uuid::Uuid;
 
 use self::contracts::HealthResponse;
-pub(crate) use self::contracts::{AppSettings, ErrorResponse, SettingsPatch, SystemInfo};
+pub(crate) use self::contracts::{
+    AppSettings, DiscoverySelection, DiscoverySnapshot, ErrorResponse, SettingsPatch, SystemInfo,
+};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_RESPONSE: u64 = 8192;
+const MAX_DISCOVERY_RESPONSE: u64 = 96 * 1024;
+const DISCOVERY_ROUTE: &str = "/api/v1/discovery/jobs";
 
 #[derive(Clone)]
 pub(crate) struct BackendClient {
@@ -70,6 +74,36 @@ impl BackendClient {
     }
 
     fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, ErrorResponse> {
+        self.send_limited(request, MAX_RESPONSE)
+    }
+
+    fn start_discovery(
+        &self,
+        selection: DiscoverySelection,
+    ) -> Result<DiscoverySnapshot, ErrorResponse> {
+        self.send_limited(
+            self.http
+                .post(format!("{}{DISCOVERY_ROUTE}", self.origin))
+                .json(&selection),
+            MAX_DISCOVERY_RESPONSE,
+        )
+    }
+
+    fn discovery(&self, id: Uuid, cancel: bool) -> Result<DiscoverySnapshot, ErrorResponse> {
+        let url = format!("{}{DISCOVERY_ROUTE}/{id}", self.origin);
+        let request = if cancel {
+            self.http.post(format!("{url}/cancel"))
+        } else {
+            self.http.get(url)
+        };
+        self.send_limited(request, MAX_DISCOVERY_RESPONSE)
+    }
+
+    fn send_limited<T: DeserializeOwned>(
+        &self,
+        request: RequestBuilder,
+        limit: u64,
+    ) -> Result<T, ErrorResponse> {
         let response = request
             .bearer_auth(&self.token)
             .send()
@@ -77,10 +111,10 @@ impl BackendClient {
         let success = response.status().is_success();
         let mut body = Vec::new();
         response
-            .take(MAX_RESPONSE + 1)
+            .take(limit + 1)
             .read_to_end(&mut body)
             .map_err(read_error)?;
-        if body.len() as u64 > MAX_RESPONSE {
+        if body.len() as u64 > limit {
             return Err(invalid_response());
         }
         if success {
@@ -243,6 +277,72 @@ pub(crate) async fn update_settings(
 #[serde(deny_unknown_fields)]
 struct SettingsUpdate {
     patch: SettingsPatch,
+}
+
+#[tauri::command]
+pub(crate) async fn start_discovery(
+    backend: State<'_, BackendSession>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<DiscoverySnapshot, ErrorResponse> {
+    let start: DiscoveryStart = match request.body() {
+        tauri::ipc::InvokeBody::Json(body) => serde_json::from_value(body.clone()),
+        tauri::ipc::InvokeBody::Raw(body) => serde_json::from_slice(body),
+    }
+    .map_err(|_| {
+        local_error(
+            "validation_error",
+            "The discovery request is invalid.",
+            false,
+        )
+    })?;
+    if !start.selection.consent {
+        return Err(local_error(
+            "discovery_consent_required",
+            "Local discovery requires explicit consent.",
+            false,
+        ));
+    }
+    backend
+        .execute(move |client| client.start_discovery(start.selection))
+        .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscoveryStart {
+    selection: DiscoverySelection,
+}
+
+fn discovery_id(id: &str) -> Result<Uuid, ErrorResponse> {
+    Uuid::parse_str(id).map_err(|_| {
+        local_error(
+            "validation_error",
+            "The discovery job ID is invalid.",
+            false,
+        )
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn get_discovery(
+    backend: State<'_, BackendSession>,
+    id: String,
+) -> Result<DiscoverySnapshot, ErrorResponse> {
+    let id = discovery_id(&id)?;
+    backend
+        .execute(move |client| client.discovery(id, false))
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_discovery(
+    backend: State<'_, BackendSession>,
+    id: String,
+) -> Result<DiscoverySnapshot, ErrorResponse> {
+    let id = discovery_id(&id)?;
+    backend
+        .execute(move |client| client.discovery(id, true))
+        .await
 }
 
 #[cfg(test)]

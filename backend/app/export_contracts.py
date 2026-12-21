@@ -15,11 +15,19 @@ HEADER = (
 def type_name(schema: dict[str, Any], *, rust: bool) -> str:
     if "$ref" in schema:
         return str(schema["$ref"]).rsplit("/", 1)[-1]
+    if "anyOf" in schema:
+        variants = schema["anyOf"]
+        if len(variants) == 2 and variants[1] == {"type": "null"}:
+            inner = type_name(variants[0], rust=rust)
+            return f"Option<{inner}>" if rust else f"{inner} | null"
+        raise ValueError(f"Unsupported union: {schema}")
     if schema["type"] == "array":
         item = type_name(schema["items"], rust=rust)
         return f"Vec<{item}>" if rust else f"{item}[]"
-    if schema["type"] == "string" and "const" in schema and not rust:
+    if "const" in schema and not rust:
         return json.dumps(schema["const"])
+    if "enum" in schema and not rust:
+        return " | ".join(json.dumps(value) for value in schema["enum"])
     primitives = {
         "string": ("string", "String"),
         "boolean": ("boolean", "bool"),
@@ -47,7 +55,7 @@ where
         if "enum" in schema and schema["type"] == "string":
             if rust:
                 body = [
-                    f"    #[serde(rename = {json.dumps(value)})]\n    {value.title()},"
+                    f"    #[serde(rename = {json.dumps(value)})]\n    {value.title().replace('_', '')},"
                     for value in schema["enum"]
                 ]
                 blocks.append(
@@ -57,8 +65,13 @@ where
                     + "\n}"
                 )
             else:
-                values = " | ".join(json.dumps(value) for value in schema["enum"])
-                blocks.append(f"export type {name} = {values};")
+                values = [json.dumps(value) for value in schema["enum"]]
+                declaration = f"export type {name} ="
+                compact = f"{declaration} {' | '.join(values)};"
+                expanded = "\n".join(f"  | {value}" for value in values)
+                blocks.append(
+                    compact if len(compact) <= 80 else f"{declaration}\n{expanded};"
+                )
             continue
         if schema["type"] != "object":
             raise ValueError(f"Unsupported OpenAPI schema: {name}")
@@ -67,7 +80,7 @@ where
         for field, definition in schema["properties"].items():
             field_type = type_name(definition, rust=rust)
             if rust:
-                if field not in mandatory:
+                if field not in mandatory and not field_type.startswith("Option<"):
                     fields.append(
                         '    #[serde(\n        default,\n        skip_serializing_if = "Option::is_none",'
                         '\n        deserialize_with = "present"\n    )]'

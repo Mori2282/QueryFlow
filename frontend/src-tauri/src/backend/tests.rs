@@ -59,6 +59,27 @@ fn get_settings_is_authorized_and_decodes_contract() {
 }
 
 #[test]
+fn discovery_request_checks_uuid_and_authorizes_fixed_cancel_route() {
+    let invalid = discovery_id("../settings").unwrap_err();
+    assert_eq!(invalid.code, "validation_error");
+    let id = Uuid::new_v4();
+    let (port, worker) = server(
+        "404 Not Found",
+        r#"{"code":"discovery_not_found","message":"Missing.","details":[],"request_id":"test","retryable":false}"#,
+        Duration::ZERO,
+    );
+    let error = BackendClient::new(port, "test-token")
+        .unwrap()
+        .discovery(id, true)
+        .unwrap_err();
+    assert_eq!(error.code, "discovery_not_found");
+    let request = worker.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with(&format!("post /api/v1/discovery/jobs/{id}/cancel http/1.1")));
+    assert!(request.contains("authorization: bearer test-token"));
+    assert!(!request.contains("origin:"));
+}
+
+#[test]
 fn missing_listener_is_unavailable() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
