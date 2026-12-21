@@ -2,6 +2,8 @@
 
 Сравнение Data Sources до и после полировки и результат выбора CSV находятся в [галерее Data Sources](sources-polish/README.md).
 
+Финальные материалы, выровненные панели и пример активной кнопки поиска показаны в [галерее Spatial Edition для Data Sources](sources-materials/README.md).
+
 Оригинальная иконка QueryFlow 0.2.2 и кадры Windows находятся в [галерее Liquid Infinity](liquid-infinity/README.md).
 
 Заставка установленного прототипа и запись перехода в Overview находятся в [галерее Phase 2D](phase-2d/README.md).

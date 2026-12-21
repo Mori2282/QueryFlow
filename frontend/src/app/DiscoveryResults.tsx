@@ -46,7 +46,11 @@ function Result({
   const verified = source.metadata?.format_verified;
   const [accent, icon] = sourceStyles[source.source_type];
   return (
-    <li className="discovery-result" data-source={accent}>
+    <li
+      className="discovery-result"
+      data-source={accent}
+      data-selected={selected}
+    >
       <details>
         <summary className="discovery-result-row">
           <span className="source-glyph">
@@ -138,9 +142,14 @@ export function DiscoveryResults({
           : null;
 
   return (
-    <Card className="sources-results" aria-labelledby={resultsTitle}>
+    <Card glass className="sources-results" aria-labelledby={resultsTitle}>
       <header className="sources-results-header">
-        <h2 id={resultsTitle}>{text.resultsTitle}</h2>
+        <div className="sources-panel-title">
+          <span className="tile-emblem">
+            <Icon name="layers" />
+          </span>
+          <h2 id={resultsTitle}>{text.resultsTitle}</h2>
+        </div>
         {report && (
           <span className="sources-result-count">
             {text.found} <b>{report.found}</b>
@@ -208,9 +217,13 @@ export function DiscoveryResults({
         </div>
       )}
       {!report && !issue && (
-        <div className="sources-empty">
+        <div className="sources-empty" role="status">
           <span className="tile-emblem">
-            <Icon name={ready ? "search" : "alert"} />
+            {starting ? (
+              <Spinner />
+            ) : (
+              <Icon name={ready ? "search" : "alert"} />
+            )}
           </span>
           <div>
             <p>

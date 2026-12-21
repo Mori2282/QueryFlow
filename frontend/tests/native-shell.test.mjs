@@ -456,11 +456,29 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
             ),
             "Локальное обнаружение",
           );
-          await click(".discovery-method-options summary");
-          await click('.discovery-panel input[value="selective"]');
-          await click('.discovery-panel input[value="processes"]');
+          await click(".discovery-panel [aria-controls]");
+          await click('.discovery-method-options input[value="selective"]');
+          await click('.discovery-method-options input[value="processes"]');
           await click('.discovery-panel input[name="discovery-consent"]');
-          await click(".discovery-panel [type=submit]");
+          assert.equal(
+            await evaluate(`new Promise((resolve) => {
+              const submit = document.querySelector('.discovery-panel [type=submit]');
+              const observer = new MutationObserver(() => {
+                if (submit.getAttribute('aria-busy') === 'true') {
+                  observer.disconnect();
+                  clearTimeout(timeout);
+                  resolve(submit.disabled && Boolean(submit.querySelector('.spinner')));
+                }
+              });
+              const timeout = setTimeout(() => {
+                observer.disconnect();
+                resolve(false);
+              }, 3000);
+              observer.observe(submit, { attributes: true, attributeFilter: ['aria-busy'] });
+              submit.click();
+            })`),
+            true,
+          );
           await waitFor(
             "document.querySelector('.discovery-report[data-status=completed]')",
           );
@@ -499,6 +517,165 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
         },
       );
     }
+
+    await t.test(
+      "Data Sources applies every accent and aligns its glass panels",
+      async () => {
+        const shades = [
+          "#a58aff",
+          "#6499f7",
+          "#4ec59b",
+          "#e9ab60",
+          "#e789af",
+          "#76c6e5",
+          "#9da0ab",
+          "#8c5edb",
+        ];
+        const primary = ".discovery-panel button[type=submit]";
+        const accentValue =
+          "document.documentElement.style.getPropertyValue('--profile-accent')";
+        const panelGeometry = `[...document.querySelectorAll('.sources-tools > .card')].map((panel) => [panel.offsetHeight, panel.querySelector('.discovery-actions:last-child button').getBoundingClientRect().bottom])`;
+        await call("Emulation.setDeviceMetricsOverride", {
+          width: 1440,
+          height: 900,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        for (const theme of ["dark", "light"]) {
+          await savePreferences(theme, "ru");
+          const fills = new Set();
+          for (const shade of shades) {
+            await go("#/appearance", ".studio-preview");
+            const swatch = `.studio-swatch[data-accent="${shade}"]`;
+            if (shade === "#8c5edb") {
+              await setInput(".studio-custom input[type=text]", shade);
+            } else {
+              await click(swatch);
+            }
+            if (await evaluate(`${accentValue} !== "${shade}"`)) {
+              await click(".studio-actions button[type=submit]");
+            }
+            await waitFor(`${accentValue} === "${shade}"`);
+            await go("#/sources", primary);
+            await waitFor("document.querySelector('.topbar .badge--ready')");
+            assert.equal(
+              await evaluate(`document.querySelector('${primary}').disabled`),
+              true,
+            );
+            await click(".discovery-consent input");
+            await waitFor(`document.querySelector('${primary}:enabled')`);
+            await delay(240);
+            const [color, checkbox, fill] = await evaluate(`[
+            getComputedStyle(document.querySelector('${primary} svg')).color,
+            getComputedStyle(document.querySelector('.discovery-consent input')).accentColor,
+            getComputedStyle(document.querySelector('${primary}')).backgroundColor
+          ]`);
+            assert.equal(color, checkbox);
+            fills.add(fill);
+          }
+          assert.equal(fills.size, shades.length);
+
+          assert.deepEqual(...(await evaluate(panelGeometry)));
+          await click(".discovery-panel [aria-controls]");
+          await waitFor(
+            "!document.querySelector('.discovery-method-options').hidden",
+          );
+          assert.deepEqual(...(await evaluate(panelGeometry)));
+          assert.equal(
+            await evaluate(
+              `getComputedStyle(document.querySelector('.discovery-options label:has(input:checked)')).color === getComputedStyle(document.querySelector('${primary} svg')).color`,
+            ),
+            true,
+          );
+          await click(".integration-catalog summary");
+          assert.equal(
+            await evaluate(
+              `getComputedStyle(document.querySelector('.catalog-filter[aria-pressed=true]')).color === getComputedStyle(document.querySelector('${primary} svg')).color`,
+            ),
+            true,
+          );
+          await evaluate(
+            "document.querySelector('.discovery-panel [aria-controls]').focus()",
+          );
+          await press("Tab", 9);
+          assert.equal(
+            await evaluate(
+              `document.activeElement.matches('${primary}:focus-visible')`,
+            ),
+            true,
+          );
+          const center = await evaluate(`(() => {
+          const rect = document.querySelector('${primary}').getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        })()`);
+          const fill = () =>
+            evaluate(
+              `getComputedStyle(document.querySelector('${primary}')).backgroundColor`,
+            );
+          const normal = await fill();
+          await call("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            ...center,
+          });
+          await waitFor(
+            `getComputedStyle(document.querySelector('${primary}')).backgroundColor !== ${JSON.stringify(normal)}`,
+          );
+          await delay(250);
+          const hover = await fill();
+          await call("Input.dispatchMouseEvent", {
+            type: "mousePressed",
+            ...center,
+            button: "left",
+            clickCount: 1,
+          });
+          await waitFor(
+            `getComputedStyle(document.querySelector('${primary}')).backgroundColor !== ${JSON.stringify(hover)}`,
+          );
+          await call("Input.dispatchMouseEvent", {
+            type: "mouseReleased",
+            x: 2,
+            y: 2,
+            button: "left",
+            clickCount: 1,
+          });
+          await click(".discovery-consent input");
+          assert.equal(
+            await evaluate(`document.querySelector('${primary}').disabled`),
+            true,
+          );
+        }
+
+        await savePreferences("system", "en");
+        await go("#/sources", primary);
+        const surfaces = new Set();
+        for (const value of ["light", "dark"]) {
+          await call("Emulation.setEmulatedMedia", {
+            features: [
+              { name: "prefers-color-scheme", value },
+              { name: "prefers-reduced-motion", value: "reduce" },
+            ],
+          });
+          assert.equal(
+            await evaluate(
+              `matchMedia('(prefers-color-scheme: ${value})').matches`,
+            ),
+            true,
+          );
+          surfaces.add(
+            await evaluate(
+              "getComputedStyle(document.querySelector('.discovery-files')).backgroundImage",
+            ),
+          );
+        }
+        assert.equal(surfaces.size, 2);
+        await call("Emulation.setEmulatedMedia", { features: [] });
+        await call("Emulation.clearDeviceMetricsOverride");
+        await go("#/appearance", ".studio-preview");
+        await click('.studio-swatch[data-accent="#a58aff"]');
+        await click(".studio-actions button[type=submit]");
+        await waitFor(`${accentValue} === "#a58aff"`);
+      },
+    );
 
     await t.test(
       "Settings saves theme and locale and honors system motion",

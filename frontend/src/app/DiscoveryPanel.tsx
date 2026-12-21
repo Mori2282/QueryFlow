@@ -55,12 +55,14 @@ export function DiscoveryPanel({
   const title = useId();
   const scope = useId();
   const filesTitle = useId();
+  const methodsPanel = useId();
   const client = useQueryClient();
   const id = useSessionJob((state) => state.id);
   const files = useSessionJob((state) => state.files);
   const [mode, setMode] = useState<DiscoveryMode>("combined");
   const [selection, setSelection] = useState<DiscoveryMethod[]>([]);
   const [consent, setConsent] = useState(false);
+  const [methodsOpen, setMethodsOpen] = useState(false);
   const job = useQuery({
     queryKey: discoveryKey(id),
     queryFn: () => getDiscovery(id ?? ""),
@@ -148,60 +150,8 @@ export function DiscoveryPanel({
               });
             }}
           >
-            <details className="discovery-method-options">
-              <summary className="sources-disclosure">
-                <Icon name="right" />
-                <span>{text.settings}</span>
-                <span className="discovery-mode">{text[mode]}</span>
-              </summary>
-              <fieldset disabled={running}>
-                <legend>{text.chooseMode}</legend>
-                <div className="discovery-options">
-                  {modes.map((value) => (
-                    <label key={value}>
-                      <input
-                        type="radio"
-                        name="discovery-mode"
-                        value={value}
-                        checked={mode === value}
-                        onChange={() => {
-                          setMode(value);
-                          setConsent(false);
-                        }}
-                      />
-                      {text[value]}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              {mode === "selective" && (
-                <fieldset disabled={running}>
-                  <legend>{text.settings}</legend>
-                  <div className="discovery-options">
-                    {methods.map((method) => (
-                      <label key={method}>
-                        <input
-                          type="checkbox"
-                          value={method}
-                          checked={selection.includes(method)}
-                          onChange={() => {
-                            setSelection((selected) =>
-                              selected.includes(method)
-                                ? selected.filter((item) => item !== method)
-                                : [...selected, method],
-                            );
-                            setConsent(false);
-                          }}
-                        />
-                        {text.methods[method]}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              )}
-            </details>
-            <div className="discovery-actions">
-              <label>
+            <div className="discovery-actions discovery-config">
+              <label className="discovery-consent">
                 <input
                   aria-describedby={scope}
                   type="checkbox"
@@ -213,9 +163,21 @@ export function DiscoveryPanel({
                 {text.consent}
               </label>
               <Button
+                variant="quiet"
+                aria-controls={methodsPanel}
+                aria-expanded={methodsOpen}
+                onClick={() => setMethodsOpen((open) => !open)}
+              >
+                <Icon name="settings" />
+                <span>{text.settings}</span>
+                <span className="discovery-mode">{text[mode]}</span>
+              </Button>
+            </div>
+            <div className="discovery-actions">
+              <Button
                 type="submit"
                 variant="primary"
-                busy={start.isPending}
+                busy={start.isPending || searching}
                 disabled={
                   !consent ||
                   !ready ||
@@ -223,7 +185,12 @@ export function DiscoveryPanel({
                   (mode === "selective" && selection.length === 0)
                 }
               >
-                {text.start}
+                {!start.isPending && !searching && <Icon name="search" />}
+                {searching || start.isPending
+                  ? text.job[
+                      report?.status === "cancelling" ? "cancelling" : "running"
+                    ]
+                  : text.start}
               </Button>
               {searching && id && (
                 <Button
@@ -237,14 +204,16 @@ export function DiscoveryPanel({
             </div>
           </form>
         </Card>
-        <Card className="discovery-files" aria-labelledby={filesTitle}>
-          <div className="sources-panel-title">
-            <span className="tile-emblem">
-              <Icon name="file" />
-            </span>
-            <h2 id={filesTitle}>{text.filesTitle}</h2>
+        <Card glass className="discovery-files" aria-labelledby={filesTitle}>
+          <div className="discovery-heading">
+            <div className="sources-panel-title">
+              <span className="tile-emblem">
+                <Icon name="file" />
+              </span>
+              <h2 id={filesTitle}>{text.filesTitle}</h2>
+            </div>
+            <p>{text.fileScope}</p>
           </div>
-          <p>{text.fileScope}</p>
           <div className="discovery-actions">
             <Button
               disabled={!ready || running}
@@ -261,32 +230,85 @@ export function DiscoveryPanel({
               {text.chooseFolder}
             </Button>
           </div>
-          {files.length > 0 && (
-            <>
-              <h3>{text.selectedFiles}</h3>
-              <ul className="discovery-selection">
-                {files.map((file) => (
-                  <li key={file.id}>
-                    <span>{file.metadata?.file_name}</span>
-                    <Button
-                      variant="quiet"
-                      onClick={() =>
-                        useSessionJob.setState((state) => ({
-                          files: state.files.filter(
-                            (item) => item.id !== file.id,
-                          ),
-                        }))
-                      }
-                    >
-                      {text.removeFile}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
         </Card>
       </div>
+      <div
+        id={methodsPanel}
+        className="discovery-method-options card card--glass"
+        hidden={!methodsOpen}
+      >
+        <fieldset disabled={running}>
+          <legend>{text.chooseMode}</legend>
+          <div className="discovery-options">
+            {modes.map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="discovery-mode"
+                  value={value}
+                  checked={mode === value}
+                  onChange={() => {
+                    setMode(value);
+                    setConsent(false);
+                  }}
+                />
+                {text[value]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {mode === "selective" && (
+          <fieldset disabled={running}>
+            <legend>{text.settings}</legend>
+            <div className="discovery-options">
+              {methods.map((method) => (
+                <label key={method}>
+                  <input
+                    type="checkbox"
+                    value={method}
+                    checked={selection.includes(method)}
+                    onChange={() => {
+                      setSelection((selected) =>
+                        selected.includes(method)
+                          ? selected.filter((item) => item !== method)
+                          : [...selected, method],
+                      );
+                      setConsent(false);
+                    }}
+                  />
+                  {text.methods[method]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+      </div>
+      {files.length > 0 && (
+        <details className="discovery-file-list card card--glass">
+          <summary className="sources-disclosure">
+            <Icon name="right" />
+            <span>{text.selectedFiles}</span>
+            <span className="catalog-total">{files.length}</span>
+          </summary>
+          <ul className="discovery-selection">
+            {files.map((file) => (
+              <li key={file.id}>
+                <span>{file.metadata?.file_name}</span>
+                <Button
+                  variant="quiet"
+                  onClick={() =>
+                    useSessionJob.setState((state) => ({
+                      files: state.files.filter((item) => item.id !== file.id),
+                    }))
+                  }
+                >
+                  {text.removeFile}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <DiscoveryResults
         locale={locale}
         report={report}
