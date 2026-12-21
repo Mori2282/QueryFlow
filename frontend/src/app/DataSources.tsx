@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { Button, IconButton } from "../components/ui";
 import type { CoreLabels } from "./core-labels";
 import { DiscoveryPanel } from "./DiscoveryPanel";
+import { type DiscoveryLabels, discoveryLabels } from "./discovery-labels";
 import type { Labels } from "./labels";
 import type { RuntimeStatus } from "./runtime";
 
@@ -84,6 +85,21 @@ const catalog = [
 
 const groups = ["all", "database", "files"] as const;
 type Source = (typeof catalog)[number];
+const capabilities = {
+  postgres: ["detectedCapability", "draftCapability"],
+  mssql: ["detectedCapability", "draftCapability"],
+  sqlite: ["fileCapability", "draftCapability"],
+  "1c": ["detectedCapability"],
+  mysql: [],
+  files: ["fileCapability"],
+} as const;
+
+function capabilitySummary(source: Source, text: DiscoveryLabels) {
+  const keys = capabilities[source.id];
+  return keys.length
+    ? keys.map((key) => text[key]).join(" · ")
+    : text.plannedConnection;
+}
 
 export function DataSources({
   labels,
@@ -99,6 +115,8 @@ export function DataSources({
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<(typeof groups)[number]>("all");
   const [selected, setSelected] = useState<Source | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const text = discoveryLabels[locale];
   const needle = query.trim().toLocaleLowerCase(locale);
   const sources = catalog.filter(
     (source) =>
@@ -110,79 +128,106 @@ export function DataSources({
 
   return (
     <div className="page core-page sources-page">
-      <header className="page-header">
-        <h1 tabIndex={-1}>{labels.sources}</h1>
-        <p>{content.subtitle}</p>
-      </header>
-      <DiscoveryPanel locale={locale} runtime={runtime} />
-      <div className="catalog-toolbar">
-        <fieldset className="catalog-filters" aria-label={content.categories}>
-          {groups.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="catalog-filter"
-              aria-pressed={group === option}
-              onClick={() => setGroup(option)}
-            >
-              {content[option]}
-            </button>
-          ))}
-        </fieldset>
-        <label className="catalog-search">
-          <Icon name="search" />
-          <input
-            type="search"
-            aria-label={content.search}
-            placeholder={content.search}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      </div>
-      <p className="catalog-count" role="status">
-        {content.results} <strong>{sources.length}</strong>
-      </p>
-      {sources.length ? (
-        <ul className="source-grid">
-          {sources.map((source) => (
-            <li key={source.id}>
-              <button
-                type="button"
-                className="source-tile card"
-                data-source={source.id}
-                aria-haspopup="dialog"
-                onClick={() => setSelected(source)}
-              >
-                <span className="source-top">
-                  <span className="source-glyph">
-                    <Icon name={source.icon} />
-                  </span>
-                  <span className="source-state">{content.status}</span>
-                </span>
-                <span className="source-title">
-                  {source.name}
-                  <Icon name="diagonal" />
-                </span>
-                <span className="source-protocol">{source.protocol}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="catalog-empty material-smoked">
-          <Icon name="search" />
-          <p>{content.empty}</p>
-          <Button
-            onClick={() => {
-              setGroup("all");
-              setQuery("");
-            }}
-          >
-            {content.reset}
-          </Button>
+      <header className="page-header sources-header">
+        <div>
+          <h1 tabIndex={-1}>{labels.sources}</h1>
+          <p>{content.subtitle}</p>
         </div>
-      )}
+        <Button
+          data-action="manual-source"
+          aria-haspopup="dialog"
+          onClick={() => setManualOpen(true)}
+        >
+          <Icon name="settings" />
+          {text.manual}
+        </Button>
+      </header>
+      <DiscoveryPanel
+        locale={locale}
+        runtime={runtime}
+        manualOpen={manualOpen}
+        onManualClose={() => setManualOpen(false)}
+      />
+      <details className="integration-catalog card">
+        <summary className="sources-disclosure">
+          <Icon name="right" />
+          <span>{text.catalog}</span>
+          <span className="catalog-total">{catalog.length}</span>
+        </summary>
+        <div className="integration-content">
+          <div className="catalog-toolbar">
+            <fieldset
+              className="catalog-filters"
+              aria-label={content.categories}
+            >
+              {groups.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className="catalog-filter"
+                  aria-pressed={group === option}
+                  onClick={() => setGroup(option)}
+                >
+                  {content[option]}
+                </button>
+              ))}
+            </fieldset>
+            <label className="catalog-search">
+              <Icon name="search" />
+              <input
+                type="search"
+                aria-label={content.search}
+                placeholder={content.search}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="catalog-count" role="status">
+            {content.results} <strong>{sources.length}</strong>
+          </p>
+          {sources.length ? (
+            <ul className="source-grid">
+              {sources.map((source) => (
+                <li key={source.id}>
+                  <button
+                    type="button"
+                    className="source-tile card"
+                    data-source={source.id}
+                    aria-haspopup="dialog"
+                    onClick={() => setSelected(source)}
+                  >
+                    <span className="source-glyph">
+                      <Icon name={source.icon} />
+                    </span>
+                    <span className="source-tile-copy">
+                      <span className="source-title">{source.name}</span>
+                      <span className="source-protocol">{source.protocol}</span>
+                      <span className="source-capability">
+                        {capabilitySummary(source, text)}
+                      </span>
+                    </span>
+                    <Icon name="diagonal" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="catalog-empty material-smoked">
+              <Icon name="search" />
+              <p>{content.empty}</p>
+              <Button
+                onClick={() => {
+                  setGroup("all");
+                  setQuery("");
+                }}
+              >
+                {content.reset}
+              </Button>
+            </div>
+          )}
+        </div>
+      </details>
       {selected && (
         <SourceDialog
           source={selected}
@@ -234,7 +279,12 @@ function SourceDialog({
       <div className="dialog-content">
         <div className="source-dialog-meta">
           <code>{source.protocol}</code>
-          <span className="source-state">{content.status}</span>
+          <span className="source-state">
+            {discoveryLabels[locale].plannedConnection}
+          </span>
+        </div>
+        <div>
+          <p>{capabilitySummary(source, discoveryLabels[locale])}</p>
         </div>
         <div>
           <h3>{content.requirement}</h3>

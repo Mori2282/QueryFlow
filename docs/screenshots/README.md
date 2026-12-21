@@ -1,5 +1,7 @@
 # Скриншоты Phase 2A
 
+Сравнение Data Sources до и после полировки и результат выбора CSV находятся в [галерее Data Sources](sources-polish/README.md).
+
 Оригинальная иконка QueryFlow 0.2.2 и кадры Windows находятся в [галерее Liquid Infinity](liquid-infinity/README.md).
 
 Заставка установленного прототипа и запись перехода в Overview находятся в [галерее Phase 2D](phase-2d/README.md).

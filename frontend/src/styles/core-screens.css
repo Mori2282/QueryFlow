@@ -369,16 +369,18 @@
   padding: 0;
   list-style: none;
 }
-.source-tile {
+:is(.source-tile, .discovery-result) {
   --source-accent: var(--accent);
+}
+.source-tile {
   inline-size: 100%;
-  min-block-size: 147px;
+  min-block-size: calc(var(--control-height) + var(--space-6));
   block-size: 100%;
   display: grid;
-  grid-template-rows: 1fr auto auto;
-  gap: var(--space-2);
-  align-items: start;
-  padding: var(--space-4);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
   text-align: start;
   color: var(--text);
   background:
@@ -393,22 +395,22 @@
     transform var(--duration-normal) var(--ease-settle),
     border-color var(--duration-fast) var(--ease-standard);
 }
-.source-tile[data-source="postgres"] {
+[data-source="postgres"] {
   --source-accent: light-dark(#225f92, #91c6fa);
 }
-.source-tile[data-source="mssql"] {
+[data-source="mssql"] {
   --source-accent: light-dark(#9e373c, #f3a5a9);
 }
-.source-tile[data-source="sqlite"] {
+[data-source="sqlite"] {
   --source-accent: light-dark(#1d6481, #86d5f4);
 }
-.source-tile[data-source="1c"] {
+[data-source="1c"] {
   --source-accent: light-dark(#88600a, #f2c96c);
 }
-.source-tile[data-source="mysql"] {
+[data-source="mysql"] {
   --source-accent: light-dark(#405ea0, #9fb6ff);
 }
-.source-tile[data-source="files"] {
+[data-source="files"] {
   --source-accent: light-dark(#28634d, #82d7ad);
 }
 .source-tile:where(:hover) {
@@ -418,8 +420,6 @@
 .source-tile:where(:active) {
   transform: scale(var(--press-scale));
 }
-.source-top,
-.source-title,
 .source-dialog-meta {
   display: flex;
   align-items: center;
@@ -445,13 +445,22 @@
   padding: 3px 7px;
 }
 .source-title {
-  font-weight: 630;
-  font-size: var(--type-card);
+  font-weight: 620;
   line-height: 1.22;
 }
-.source-title svg {
+.source-tile > svg {
   inline-size: 15px;
   color: var(--source-accent);
+}
+.source-tile-copy {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.source-capability {
+  color: var(--source-accent);
+  font-size: var(--type-caption);
 }
 .source-protocol {
   color: var(--text-muted);

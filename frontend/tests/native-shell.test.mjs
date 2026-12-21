@@ -365,6 +365,15 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
       async () => {
         await go("#/sources", ".source-grid");
         assert.equal(
+          await evaluate("document.querySelector('.integration-catalog').open"),
+          false,
+        );
+        await evaluate(
+          "document.querySelector('.integration-catalog summary').focus()",
+        );
+        await press("Enter", 13);
+        await waitFor("document.querySelector('.integration-catalog').open");
+        assert.equal(
           await evaluate("document.querySelectorAll('.source-tile').length"),
           6,
         );
@@ -392,7 +401,11 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
         "manual connection draft works before any discovery",
         async () => {
           await go("#/sources", ".manual-connection");
-          await click(".manual-connection summary");
+          await evaluate(
+            "document.querySelector('[data-action=manual-source]').focus()",
+          );
+          await press("Enter", 13);
+          await waitFor("document.querySelector('.manual-connection[open]')");
           await setInput('[name="manual-name"]', "Synthetic source");
           await setInput(
             '[name="manual-host"]',
@@ -418,6 +431,10 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
               "Boolean(document.querySelector('.discovery-report'))",
             ),
             false,
+          );
+          await press("Escape", 27);
+          await waitFor(
+            "!document.querySelector('.manual-connection[open]') && document.activeElement.matches('[data-action=manual-source]')",
           );
         },
       );
@@ -542,28 +559,37 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
         ["appearance", ".studio-page"],
         ["welcome", ".welcome-hero"],
       ];
-      for (const [width, height] of [
-        [1024, 680],
-        [1280, 720],
-        [1366, 768],
-        [1920, 1080],
-        [2560, 1440],
-      ]) {
-        await call("Emulation.setDeviceMetricsOverride", {
-          width,
-          height,
-          deviceScaleFactor: 1,
-          mobile: false,
-        });
-        await waitFor(`innerWidth === ${width} && innerHeight === ${height}`);
-        for (const [route, selector] of routes) {
-          await go(`#/${route}`, selector);
-          assert.ok(
-            await evaluate(
-              "document.documentElement.scrollWidth <= innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth",
-            ),
-            `${route} overflows at ${width} × ${height}`,
-          );
+      for (const theme of ["dark", "light"]) {
+        await savePreferences(theme, "ru");
+        for (const [width, height] of [
+          [1024, 680],
+          [1280, 720],
+          [1366, 768],
+          [1920, 1080],
+          [2560, 1440],
+        ]) {
+          await call("Emulation.setDeviceMetricsOverride", {
+            width,
+            height,
+            deviceScaleFactor: 1,
+            mobile: false,
+          });
+          await waitFor(`innerWidth === ${width} && innerHeight === ${height}`);
+          for (const [route, selector] of routes) {
+            await go(`#/${route}`, selector);
+            assert.ok(
+              await evaluate(
+                "document.documentElement.scrollWidth <= innerWidth && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth",
+              ),
+              `${route} overflows at ${width} × ${height}`,
+            );
+            if (route === "sources") {
+              const columns = await evaluate(
+                "getComputedStyle(document.querySelector('.sources-tools')).gridTemplateColumns.split(' ').length",
+              );
+              assert.equal(columns, width === 1024 ? 1 : 2);
+            }
+          }
         }
       }
       await call("Emulation.setDeviceMetricsOverride", {
@@ -728,6 +754,24 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
           ),
           "#8c5edb",
         );
+        await go("#/sources", ".sources-results");
+        assert.deepEqual(
+          await evaluate(`[
+          getComputedStyle(document.querySelector('.discovery-panel')).borderTopLeftRadius,
+          getComputedStyle(document.querySelector('.sources-results')).colorScheme,
+          document.documentElement.style.getPropertyValue('--profile-accent')
+        ]`),
+          ["23px", "light", "#8c5edb"],
+        );
+        await call("Emulation.setEmulatedMedia", {
+          features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+        });
+        assert.ok(
+          await evaluate(
+            "matchMedia('(prefers-reduced-motion: reduce)').matches",
+          ),
+        );
+        await call("Emulation.setEmulatedMedia", { features: [] });
         await go("#/appearance", studio);
         await click('.studio-tabs [data-panel="motion"]');
         assert.equal(

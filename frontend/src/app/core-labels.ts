@@ -27,14 +27,12 @@ export const coreMessages = {
       quickSettings: "Тема и язык",
     },
     sources: {
-      subtitle:
-        "Найдите локальные источники, проверьте файлы или подготовьте параметры подключения.",
+      subtitle: "Локальный поиск и подготовка подключений.",
       categories: "Категории источников",
       search: "Поиск по названию",
       all: "Все",
       database: "Базы данных",
       files: "Файлы и API",
-      status: "Запланировано",
       results: "В каталоге",
       empty: "Источники по выбранным фильтрам не найдены.",
       reset: "Сбросить фильтры",
@@ -87,14 +85,12 @@ export const coreMessages = {
       quickSettings: "Theme and language",
     },
     sources: {
-      subtitle:
-        "Discover local sources, check files, or prepare connection settings.",
+      subtitle: "Local discovery and connection setup.",
       categories: "Source categories",
       search: "Search by name",
       all: "All sources",
       database: "Databases",
       files: "Files and APIs",
-      status: "Planned",
       results: "Catalog results",
       empty: "No sources match the selected filters.",
       reset: "Clear filters",

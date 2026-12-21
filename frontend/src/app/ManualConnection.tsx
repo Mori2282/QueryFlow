@@ -1,10 +1,11 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { DiscoveryResult, Locale } from "../api/contracts";
-import { Button, Card, ErrorState } from "../components/ui";
+import { Button, ErrorState, IconButton } from "../components/ui";
+import { discoveryLabels } from "./discovery-labels";
 
 const labels = {
   ru: {
-    title: "Добавить вручную",
+    close: "Закрыть",
     intro:
       "Подготовьте параметры подключения. Проверка соединения станет доступна в Connection Manager.",
     technology: "Источник",
@@ -30,7 +31,7 @@ const labels = {
     end: "Параметры будут применяться после явной проверки соединения.",
   },
   en: {
-    title: "Add manually",
+    close: "Close",
     intro:
       "Prepare connection settings. Connection testing will be available in Connection Manager.",
     technology: "Source",
@@ -172,18 +173,27 @@ export function ManualConnection({
   candidates,
   pick,
   busy,
+  open,
+  onClose,
 }: {
   locale: Locale;
   candidates: DiscoveryResult[];
   pick: () => void;
   busy: boolean;
+  open: boolean;
+  onClose: () => void;
 }) {
   const text = labels[locale];
   const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
   const [fields, setFields] = useState(initial);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState(false);
   const { kind } = fields;
+
+  useLayoutEffect(() => {
+    if (open && !dialog.current?.open) dialog.current?.showModal();
+  }, [open]);
 
   function update<K extends keyof Fields>(key: K, value: Fields[K]) {
     setFields((current) => ({ ...current, [key]: value }));
@@ -192,9 +202,21 @@ export function ManualConnection({
   }
 
   return (
-    <Card className="manual-connection" aria-labelledby={title}>
-      <details>
-        <summary id={title}>{text.title}</summary>
+    <dialog
+      ref={dialog}
+      className="dialog manual-connection"
+      onClose={onClose}
+      aria-labelledby={title}
+    >
+      <header className="dialog-header">
+        <h2 id={title}>{discoveryLabels[locale].manual}</h2>
+        <IconButton
+          icon="close"
+          label={text.close}
+          onClick={() => dialog.current?.close()}
+        />
+      </header>
+      <div className="dialog-content">
         <p>{text.intro}</p>
         <form
           className="manual-form"
@@ -401,7 +423,7 @@ export function ManualConnection({
             <p>{text.end}</p>
           </section>
         )}
-      </details>
-    </Card>
+      </div>
+    </dialog>
   );
 }
