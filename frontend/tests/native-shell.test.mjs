@@ -387,6 +387,68 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
       },
     );
 
+    if (process.env.QUERYFLOW_QA_DISCOVERY === "1") {
+      await t.test(
+        "local discovery needs consent and receives a real snapshot",
+        async () => {
+          await savePreferences("dark", "ru");
+          await go("#/sources", ".discovery-panel");
+          assert.equal(
+            await evaluate(
+              "document.querySelector('.discovery-panel [type=submit]').disabled",
+            ),
+            true,
+          );
+          assert.equal(
+            await evaluate(
+              "document.querySelector('.discovery-heading h2').textContent",
+            ),
+            "Локальное обнаружение",
+          );
+          await click(".discovery-method-options summary");
+          await click('.discovery-panel input[value="selective"]');
+          await click('.discovery-panel input[value="processes"]');
+          await click('.discovery-panel input[name="discovery-consent"]');
+          await click(".discovery-panel [type=submit]");
+          await waitFor(
+            "document.querySelector('.discovery-report[data-status=completed]')",
+          );
+          assert.match(
+            await evaluate(
+              "document.querySelector('.discovery-methods').textContent",
+            ),
+            /Процессы/,
+          );
+          assert.equal(
+            await evaluate(
+              "document.querySelectorAll('.discovery-methods li').length",
+            ),
+            1,
+          );
+          assert.equal(
+            await evaluate(
+              "document.querySelector('.discovery-panel [type=submit]').disabled",
+            ),
+            true,
+          );
+          await savePreferences("light", "en");
+          await go("#/sources", ".discovery-report");
+          assert.equal(
+            await evaluate(
+              "document.querySelector('.discovery-heading h2').textContent",
+            ),
+            "Local discovery",
+          );
+          assert.match(
+            await evaluate(
+              "document.querySelector('.discovery-summary').textContent",
+            ),
+            /Discovery completed/,
+          );
+        },
+      );
+    }
+
     await t.test(
       "Settings saves theme and locale and honors system motion",
       async () => {

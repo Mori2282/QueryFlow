@@ -3,7 +3,9 @@ import type { Locale } from "../api/contracts";
 import { Icon } from "../components/Icon";
 import { Button, IconButton } from "../components/ui";
 import type { CoreLabels } from "./core-labels";
+import { DiscoveryPanel } from "./DiscoveryPanel";
 import type { Labels } from "./labels";
+import type { RuntimeStatus } from "./runtime";
 
 const catalog = [
   {
@@ -87,10 +89,12 @@ export function DataSources({
   labels,
   content,
   locale,
+  runtime,
 }: {
   labels: Labels;
   content: CoreLabels["sources"];
   locale: Locale;
+  runtime: RuntimeStatus;
 }) {
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<(typeof groups)[number]>("all");
@@ -110,6 +114,7 @@ export function DataSources({
         <h1 tabIndex={-1}>{labels.sources}</h1>
         <p>{content.subtitle}</p>
       </header>
+      <DiscoveryPanel locale={locale} runtime={runtime} />
       <div className="catalog-toolbar">
         <fieldset className="catalog-filters" aria-label={content.categories}>
           {groups.map((option) => (

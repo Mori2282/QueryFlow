@@ -81,7 +81,12 @@ export function App() {
       <Overview labels={labels} content={content.overview} runtime={runtime} />
     ),
     sources: (
-      <DataSources labels={labels} content={content.sources} locale={locale} />
+      <DataSources
+        labels={labels}
+        content={content.sources}
+        locale={locale}
+        runtime={runtime.status}
+      />
     ),
     settings: (
       <Settings
