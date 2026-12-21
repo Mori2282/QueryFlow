@@ -2,6 +2,7 @@
 
 import ctypes as c
 import os
+import socket
 import stat
 import sys
 from collections.abc import Callable, Iterator
@@ -27,6 +28,12 @@ class Process(NamedTuple):
 class Service(NamedTuple):
     name: str
     state: int
+    pid: int
+
+
+class Listener(NamedTuple):
+    version: int
+    port: int
     pid: int
 
 
@@ -72,7 +79,76 @@ class ServiceEntry(c.Structure):
     status: ServiceStatus
 
 
+class IPv4Row(c.Structure):
+    _fields_ = [
+        (name, w.DWORD)
+        for name in ("state", "local", "port", "remote", "remote_port", "pid")
+    ]
+    local: int
+    port: int
+    pid: int
+
+
+class IPv6Row(c.Structure):
+    _fields_ = [
+        ("local", c.c_ubyte * 16),
+        ("local_scope", w.DWORD),
+        ("port", w.DWORD),
+        ("remote", c.c_ubyte * 16),
+        ("remote_scope", w.DWORD),
+        ("remote_port", w.DWORD),
+        ("state", w.DWORD),
+        ("pid", w.DWORD),
+    ]
+    local: c.Array[c.c_ubyte]
+    port: int
+    pid: int
+
+
 class WindowsInventory:
+    def listeners(self, checkpoint: Checkpoint) -> Iterator[Listener]:
+        with_table = c.WinDLL("iphlpapi").GetExtendedTcpTable
+        with_table.argtypes = [
+            c.c_void_p,
+            c.POINTER(w.DWORD),
+            w.BOOL,
+            w.ULONG,
+            c.c_int,
+            w.ULONG,
+        ]
+        with_table.restype = w.DWORD
+        for family, row_type in ((socket.AF_INET, IPv4Row), (socket.AF_INET6, IPv6Row)):
+            size = w.DWORD()
+            buffer = None
+            for _ in range(3):
+                checkpoint()
+                status = with_table(
+                    buffer, c.byref(size), False, family, 3, 0
+                )  # OWNER_PID_LISTENER
+                if status != 122:  # ERROR_INSUFFICIENT_BUFFER
+                    break
+                if size.value > 1024 * 1024:
+                    raise ProviderUnavailable
+                buffer = c.create_string_buffer(size.value)
+            if status == 50 and family == socket.AF_INET6:
+                continue  # IPv6 is disabled
+            if status or buffer is None:
+                raise ProviderUnavailable
+            count = w.DWORD.from_buffer(buffer).value
+            offset = c.sizeof(w.DWORD)
+            if count > (len(buffer) - offset) // c.sizeof(row_type):
+                raise ProviderUnavailable
+            for row in (row_type * count).from_buffer(buffer, offset):
+                checkpoint()
+                port = socket.ntohs(row.port & 65535)
+                if port == 0:
+                    continue
+                if isinstance(row, IPv4Row):
+                    if row.local in (0, 0x0100007F):
+                        yield Listener(4, port, row.pid)
+                elif bytes(row.local) in (bytes(16), bytes(15) + b"\x01"):
+                    yield Listener(6, port, row.pid)
+
     def processes(self, checkpoint: Checkpoint) -> Iterator[Process]:
         kernel = c.WinDLL("kernel32", use_last_error=True)
         snapshot = kernel.CreateToolhelp32Snapshot

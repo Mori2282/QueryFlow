@@ -58,6 +58,7 @@ def platform_registry(
             (DiscoveryMethod.REGISTRY, registry),
             (DiscoveryMethod.CONFIGURATION, configuration),
             (DiscoveryMethod.DRIVERS, drivers),
+            (DiscoveryMethod.LISTENERS, listeners),
         )
     )
 
@@ -85,6 +86,21 @@ def processes(
             if kind == ObjectKind.CLIENT
             else DiscoveryStatus.DETECTED,
             owner=pid,
+        )
+
+
+def listeners(
+    inventory: WindowsInventory, checkpoint: Checkpoint
+) -> Iterator[Evidence]:
+    for version, port, pid in inventory.listeners(checkpoint):
+        yield Evidence(
+            method=DiscoveryMethod.LISTENERS,
+            source_type=SourceType.UNKNOWN,
+            object_kind=ObjectKind.LISTENER,
+            status=DiscoveryStatus.LISTENING,
+            host="127.0.0.1" if version == 4 else "::1",
+            port=port,
+            owner=pid or None,
         )
 
 
