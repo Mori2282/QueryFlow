@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use self::contracts::HealthResponse;
 pub(crate) use self::contracts::{
-    AppSettings, DiscoverySelection, DiscoverySnapshot, ErrorResponse, SettingsPatch, SystemInfo,
+    AppSettings, DiscoverySelection, DiscoverySnapshot, ErrorResponse, FilePickKind, FileSelection,
+    SettingsPatch, SystemInfo,
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
@@ -97,6 +98,15 @@ impl BackendClient {
             self.http.get(url)
         };
         self.send_limited(request, MAX_DISCOVERY_RESPONSE)
+    }
+
+    fn start_files(&self, selection: FileSelection) -> Result<DiscoverySnapshot, ErrorResponse> {
+        self.send_limited(
+            self.http
+                .post(format!("{}{DISCOVERY_ROUTE}/files", self.origin))
+                .json(&selection),
+            MAX_DISCOVERY_RESPONSE,
+        )
     }
 
     fn send_limited<T: DeserializeOwned>(
@@ -343,6 +353,46 @@ pub(crate) async fn cancel_discovery(
     backend
         .execute(move |client| client.discovery(id, true))
         .await
+}
+
+#[tauri::command]
+pub(crate) async fn select_discovery_files(
+    backend: State<'_, BackendSession>,
+    window: tauri::WebviewWindow,
+    kind: FilePickKind,
+) -> Result<Option<DiscoverySnapshot>, ErrorResponse> {
+    #[cfg(windows)]
+    {
+        use crate::file_picker::{PickerError, choose};
+        let selection = choose(window, matches!(kind, FilePickKind::Directory))
+            .await
+            .map_err(|error| match error {
+                PickerError::Busy => {
+                    local_error("file_picker_busy", "The file dialog is already open.", true)
+                }
+                PickerError::Unavailable => local_error(
+                    "file_picker_unavailable",
+                    "The file dialog is unavailable.",
+                    false,
+                ),
+            })?;
+        let Some(path) = selection else {
+            return Ok(None);
+        };
+        return backend
+            .execute(move |client| client.start_files(FileSelection { kind, path }))
+            .await
+            .map(Some);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (backend, window, kind);
+        Err(local_error(
+            "file_picker_unavailable",
+            "The file dialog is unavailable.",
+            false,
+        ))
+    }
 }
 
 #[cfg(test)]

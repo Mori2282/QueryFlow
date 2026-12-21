@@ -15,6 +15,7 @@ from app.discovery.domain import (
     DiscoveryProvider,
     DiscoveryResult,
     Evidence,
+    ProviderLimit,
     ProviderRegistry,
     ProviderUnavailable,
 )
@@ -126,6 +127,8 @@ def collect(
         return MethodStatus.COMPLETED
     except ProviderInterrupted:
         return MethodStatus.CANCELLED if job.stop.is_set() else MethodStatus.TIMED_OUT
+    except ProviderLimit:
+        return MethodStatus.LIMITED
     except (PermissionError, ProviderUnavailable):
         return MethodStatus.UNAVAILABLE
     except Exception:
@@ -154,7 +157,17 @@ class DiscoveryJobs:
         self._closed = False
 
     def start(self, selection: DiscoverySelection) -> DiscoverySnapshot:
-        methods = selected_methods(selection)
+        return self._start(selected_methods(selection))
+
+    def start_files(self, provider: DiscoveryProvider) -> DiscoverySnapshot:
+        return self._start((DiscoveryMethod.FILES,), scoped=provider)
+
+    def _start(
+        self,
+        methods: tuple[DiscoveryMethod, ...],
+        *,
+        scoped: DiscoveryProvider | None = None,
+    ) -> DiscoverySnapshot:
         if self._closed or (self._task is not None and not self._task.done()):
             raise JobBusy
         if len(self._jobs) == MAX_JOBS:
@@ -166,7 +179,7 @@ class DiscoveryJobs:
             [MethodRun(method) for method in methods],
         )
         self._jobs[job.id] = job
-        self._task = asyncio.create_task(self._run(job))
+        self._task = asyncio.create_task(self._run(job, scoped))
         return self.snapshot(job.id)
 
     def snapshot(self, job_id: UUID) -> DiscoverySnapshot:
@@ -222,7 +235,7 @@ class DiscoveryJobs:
         except KeyError:
             raise JobNotFound from None
 
-    async def _run(self, job: Job) -> None:
+    async def _run(self, job: Job, scoped: DiscoveryProvider | None) -> None:
         cancel_signal = asyncio.create_task(job.cancel.wait())
         try:
             for method in job.methods:
@@ -233,7 +246,11 @@ class DiscoveryJobs:
                 if remaining <= 0 or len(self._workers) >= WORKERS:
                     method.status = MethodStatus.TIMED_OUT
                     continue
-                provider = self.registry.providers.get(method.method)
+                provider = (
+                    scoped
+                    if scoped is not None
+                    else self.registry.providers.get(method.method)
+                )
                 if provider is None:
                     method.status = MethodStatus.UNAVAILABLE
                     continue

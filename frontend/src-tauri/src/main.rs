@@ -3,6 +3,9 @@
 mod backend;
 
 #[cfg(windows)]
+mod file_picker;
+
+#[cfg(windows)]
 mod sidecar;
 
 #[cfg(windows)]
@@ -25,6 +28,7 @@ fn main() -> tauri::Result<()> {
             backend::start_discovery,
             backend::get_discovery,
             backend::cancel_discovery,
+            backend::select_discovery_files,
         ]);
     #[cfg(windows)]
     let builder = builder

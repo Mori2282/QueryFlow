@@ -205,6 +205,7 @@ def test_openapi_only_exposes_callable_operations(tmp_path: Path) -> None:
     schema = app.openapi()
     assert {path: set(actions) for path, actions in schema["paths"].items()} == {
         "/api/v1/discovery/jobs": {"post"},
+        "/api/v1/discovery/jobs/files": {"post"},
         "/api/v1/discovery/jobs/{id}": {"get"},
         "/api/v1/discovery/jobs/{id}/cancel": {"post"},
         "/health": {"get"},

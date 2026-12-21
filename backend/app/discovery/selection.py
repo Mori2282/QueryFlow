@@ -4,6 +4,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.discovery.domain import DiscoveryMethod
 
+SYSTEM_METHODS = tuple(
+    method for method in DiscoveryMethod if method != DiscoveryMethod.FILES
+)
+
 
 class DiscoveryMode(StrEnum):
     COMBINED = "combined"
@@ -16,7 +20,7 @@ class DiscoverySelection(BaseModel):
 
     consent: StrictBool
     mode: DiscoveryMode
-    methods: tuple[DiscoveryMethod, ...] = Field(max_length=len(DiscoveryMethod))
+    methods: tuple[DiscoveryMethod, ...] = Field(max_length=len(SYSTEM_METHODS))
 
 
 class ConsentRequired(ValueError):
@@ -35,6 +39,8 @@ def selected_methods(selection: DiscoverySelection) -> tuple[DiscoveryMethod, ..
             selection.methods
         ):
             raise InvalidSelection
+        if DiscoveryMethod.FILES in selection.methods:
+            raise InvalidSelection
         return selection.methods
     if selection.methods:
         raise InvalidSelection
@@ -44,4 +50,4 @@ def selected_methods(selection: DiscoverySelection) -> tuple[DiscoveryMethod, ..
             DiscoveryMethod.SERVICES,
             DiscoveryMethod.REGISTRY,
         )
-    return tuple(DiscoveryMethod)
+    return SYSTEM_METHODS

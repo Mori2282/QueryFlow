@@ -2584,6 +2584,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "uuid",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

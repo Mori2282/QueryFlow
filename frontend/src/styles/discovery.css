@@ -5,6 +5,8 @@
   background: var(--hero-material);
 }
 .discovery-panel h2,
+.discovery-panel h3,
+.discovery-panel h4,
 .discovery-panel p {
   margin: 0;
 }
@@ -19,6 +21,7 @@
   color: var(--text-muted);
 }
 .discovery-form,
+.discovery-files,
 .discovery-report,
 .discovery-results {
   display: grid;

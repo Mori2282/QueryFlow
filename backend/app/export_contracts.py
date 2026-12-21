@@ -98,11 +98,11 @@ where
         blocks.append(declaration + " {\n" + "\n".join(fields) + "\n}")
     if not rust:
         defaults = DEFAULT_APPEARANCE.model_dump(mode="json")
-        values = "\n".join(
+        defaults_text = "\n".join(
             f"  {key}: {json.dumps(value)}," for key, value in defaults.items()
         )
         blocks.append(
-            f"export const defaultAppearance: Readonly<Appearance> = {{\n{values}\n}};"
+            f"export const defaultAppearance: Readonly<Appearance> = {{\n{defaults_text}\n}};"
         )
         ranges = [
             f"  {key}: [{field['minimum']}, {field['maximum']}],"

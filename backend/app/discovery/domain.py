@@ -20,6 +20,7 @@ class DiscoveryMethod(StrEnum):
     CONFIGURATION = "configuration"
     DRIVERS = "drivers"
     LISTENERS = "listeners"
+    FILES = "files"
 
 
 class SourceType(StrEnum):
@@ -28,6 +29,9 @@ class SourceType(StrEnum):
     SSMS = "ssms"
     ONE_C = "one_c"
     UNKNOWN = "unknown"
+    SQLITE = "sqlite"
+    EXCEL = "excel"
+    CSV = "csv"
 
 
 class ObjectKind(StrEnum):
@@ -38,6 +42,7 @@ class ObjectKind(StrEnum):
     PLATFORM = "platform"
     INFOBASE = "infobase"
     LISTENER = "listener"
+    FILE = "file"
 
 
 class DiscoveryStatus(StrEnum):
@@ -63,6 +68,8 @@ class DiscoveryMetadata(BaseModel):
     infobase_kind: Literal["file", "server", "published"] | None = None
     driver_major: Literal[17, 18] | None = None
     compatible_driver: bool | None = None
+    file_name: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    format_verified: bool | None = None
 
 
 class Evidence(BaseModel):
@@ -102,6 +109,10 @@ class DiscoveryResult(BaseModel):
 
 class ProviderUnavailable(Exception):
     """The method cannot read its local source on this host."""
+
+
+class ProviderLimit(Exception):
+    """The method reached its observation or traversal limit."""
 
 
 class DiscoveryProvider(Protocol):

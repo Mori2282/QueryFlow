@@ -6,12 +6,14 @@ import type {
   DiscoveryMode,
   DiscoveryResult,
   DiscoverySnapshot,
+  FilePickKind,
   Locale,
 } from "../api/contracts";
 import {
   cancelDiscovery,
   describeError,
   getDiscovery,
+  selectDiscoveryFiles,
   startDiscovery,
 } from "../api/desktop";
 import { Button, Card, ErrorState } from "../components/ui";
@@ -29,16 +31,23 @@ const methods: DiscoveryMethod[] = [
 const modes: DiscoveryMode[] = ["combined", "quick", "selective"];
 const discoveryKey = (id: string | null) =>
   ["desktop", "discovery", id] as const;
-const useSessionJob = create<{ id: string | null }>(() => ({ id: null }));
+const useSessionJob = create<{ id: string | null; files: DiscoveryResult[] }>(
+  () => ({
+    id: null,
+    files: [],
+  }),
+);
 const active = (snapshot?: DiscoverySnapshot) =>
   snapshot?.status === "running" || snapshot?.status === "cancelling";
 
 function Result({
   source,
   text,
+  selected,
 }: {
   source: DiscoveryResult;
   text: DiscoveryLabels;
+  selected: boolean;
 }) {
   const hints = [
     source.instance_name,
@@ -48,11 +57,13 @@ function Result({
   ].filter((value) => value != null);
   const base = source.metadata?.infobase_kind;
   const compatible = source.metadata?.compatible_driver;
+  const file = source.metadata?.file_name;
+  const verified = source.metadata?.format_verified;
   return (
     <li>
       <details>
         <summary>
-          <span>{source.product_name}</span>
+          <span>{file ?? source.product_name}</span>
           <small>{text.source[source.status]}</small>
         </summary>
         <p>
@@ -65,6 +76,25 @@ function Result({
         {base && <p>{text.baseKinds[base]}</p>}
         {compatible != null && (
           <p>{compatible ? text.driverReady : text.driverOther}</p>
+        )}
+        {file && (
+          <p>
+            {source.product_name} ·{" "}
+            {verified ? text.formatVerified : text.formatInvalid}
+          </p>
+        )}
+        {file && verified && !selected && (
+          <Button
+            onClick={() =>
+              useSessionJob.setState((state) => ({
+                files: state.files.some((item) => item.id === source.id)
+                  ? state.files
+                  : [...state.files, source],
+              }))
+            }
+          >
+            {text.selectCandidate}
+          </Button>
         )}
         {source.requires_configuration && <p>{text.connectionNeeded}</p>}
       </details>
@@ -83,6 +113,7 @@ export function DiscoveryPanel({
   const title = useId();
   const client = useQueryClient();
   const id = useSessionJob((state) => state.id);
+  const files = useSessionJob((state) => state.files);
   const [mode, setMode] = useState<DiscoveryMode>("combined");
   const [selection, setSelection] = useState<DiscoveryMethod[]>([]);
   const [consent, setConsent] = useState(false);
@@ -94,11 +125,18 @@ export function DiscoveryPanel({
     refetchInterval: ({ state }) =>
       active(state.data) && !state.error ? 350 : false,
   });
+  function showSnapshot(snapshot: DiscoverySnapshot) {
+    client.setQueryData(discoveryKey(snapshot.id), snapshot);
+    useSessionJob.setState({ id: snapshot.id });
+  }
   const start = useMutation({
     mutationFn: startDiscovery,
+    onSuccess: showSnapshot,
+  });
+  const pick = useMutation({
+    mutationFn: (kind: FilePickKind) => selectDiscoveryFiles(kind),
     onSuccess: (snapshot) => {
-      client.setQueryData(discoveryKey(snapshot.id), snapshot);
-      useSessionJob.setState({ id: snapshot.id });
+      if (snapshot) showSnapshot(snapshot);
     },
   });
   const cancel = useMutation({
@@ -111,10 +149,10 @@ export function DiscoveryPanel({
   const report = job.data;
   const searching = active(report);
   const ready = runtime === "ready";
-  const issue = start.error ?? cancel.error ?? job.error;
+  const issue = start.error ?? pick.error ?? cancel.error ?? job.error;
   const lost =
     job.isError && describeError(job.error).code === "discovery_not_found";
-  const running = start.isPending || searching;
+  const running = start.isPending || pick.isPending || searching;
   const seconds = report
     ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
         report.elapsed_ms / 1000,
@@ -231,6 +269,48 @@ export function DiscoveryPanel({
           )}
         </div>
       </form>
+      <section className="discovery-files">
+        <h3>{text.filesTitle}</h3>
+        <p>{text.fileScope}</p>
+        <div className="discovery-actions">
+          <Button
+            disabled={!ready || running}
+            onClick={() => pick.mutate("file")}
+          >
+            {text.chooseFile}
+          </Button>
+          <Button
+            disabled={!ready || running}
+            onClick={() => pick.mutate("directory")}
+          >
+            {text.chooseFolder}
+          </Button>
+        </div>
+        {files.length > 0 && (
+          <>
+            <h4>{text.selectedFiles}</h4>
+            <ul className="discovery-results">
+              {files.map((file) => (
+                <li key={file.id}>
+                  <span>{file.metadata?.file_name}</span>{" "}
+                  <Button
+                    variant="quiet"
+                    onClick={() =>
+                      useSessionJob.setState((state) => ({
+                        files: state.files.filter(
+                          (item) => item.id !== file.id,
+                        ),
+                      }))
+                    }
+                  >
+                    {text.removeFile}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
       {!ready && <p role="status">{text.offline}</p>}
       {issue && (
         <ErrorState>
@@ -275,7 +355,12 @@ export function DiscoveryPanel({
           {report.sources.length > 0 ? (
             <ul className="discovery-results">
               {report.sources.map((source) => (
-                <Result key={source.id} source={source} text={text} />
+                <Result
+                  key={source.id}
+                  source={source}
+                  text={text}
+                  selected={files.some((file) => file.id === source.id)}
+                />
               ))}
             </ul>
           ) : (

@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter
 
 from app.api.contracts import ErrorResponse
+from app.discovery.file_sources import FileProvider, FileSelection
 from app.discovery.jobs import DiscoveryJobs, DiscoverySnapshot, JobBusy, JobNotFound
 from app.discovery.selection import (
     ConsentRequired,
@@ -66,6 +67,25 @@ def discovery_router(jobs: DiscoveryJobs) -> APIRouter:
                 "discovery_invalid_selection",
                 "Select valid local discovery methods.",
             ) from None
+        except JobBusy:
+            raise DiscoveryRequestError(
+                409, "discovery_busy", "Discovery is already running.", retryable=True
+            ) from None
+
+    @router.post(
+        "/files",
+        status_code=202,
+        response_model=DiscoverySnapshot,
+        responses={
+            409: {
+                "model": ErrorResponse,
+                "description": "Discovery is already running",
+            },
+        },
+    )
+    async def discover_selected_files(selection: FileSelection) -> DiscoverySnapshot:
+        try:
+            return jobs.start_files(FileProvider(selection))
         except JobBusy:
             raise DiscoveryRequestError(
                 409, "discovery_busy", "Discovery is already running.", retryable=True

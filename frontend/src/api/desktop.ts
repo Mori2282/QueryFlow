@@ -5,6 +5,7 @@ import type {
   DiscoverySnapshot,
   ErrorDetail,
   ErrorResponse,
+  FilePickKind,
   SettingsPatch,
   SystemInfo,
 } from "./contracts";
@@ -46,6 +47,13 @@ export function cancelDiscovery(id: string): Promise<DiscoverySnapshot> {
   return fromDesktop(() =>
     invoke<DiscoverySnapshot>("cancel_discovery", { id }),
   );
+}
+
+export function selectDiscoveryFiles(
+  kind: FilePickKind,
+): Promise<DiscoverySnapshot | null> {
+  // Keep the modal outside the request queue. Runtime health and job polling stay responsive.
+  return invoke<DiscoverySnapshot | null>("select_discovery_files", { kind });
 }
 
 function isDetail(item: unknown): item is ErrorDetail {

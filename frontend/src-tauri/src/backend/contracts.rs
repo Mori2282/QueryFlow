@@ -64,6 +64,8 @@ pub(crate) struct DiscoveryMetadata {
     pub(crate) infobase_kind: Option<String>,
     pub(crate) driver_major: Option<i64>,
     pub(crate) compatible_driver: Option<bool>,
+    pub(crate) file_name: Option<String>,
+    pub(crate) format_verified: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -80,6 +82,8 @@ pub(crate) enum DiscoveryMethod {
     Drivers,
     #[serde(rename = "listeners")]
     Listeners,
+    #[serde(rename = "files")]
+    Files,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -179,6 +183,21 @@ pub(crate) struct ErrorResponse {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum FilePickKind {
+    #[serde(rename = "file")]
+    File,
+    #[serde(rename = "directory")]
+    Directory,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FileSelection {
+    pub(crate) kind: FilePickKind,
+    pub(crate) path: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HealthResponse {
     pub(crate) status: String,
@@ -265,6 +284,8 @@ pub(crate) enum ObjectKind {
     Infobase,
     #[serde(rename = "listener")]
     Listener,
+    #[serde(rename = "file")]
+    File,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -314,6 +335,12 @@ pub(crate) enum SourceType {
     OneC,
     #[serde(rename = "unknown")]
     Unknown,
+    #[serde(rename = "sqlite")]
+    Sqlite,
+    #[serde(rename = "excel")]
+    Excel,
+    #[serde(rename = "csv")]
+    Csv,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

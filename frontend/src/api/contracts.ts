@@ -32,6 +32,8 @@ export interface DiscoveryMetadata {
   infobase_kind?: "file" | "server" | "published" | null;
   driver_major?: 17 | 18 | null;
   compatible_driver?: boolean | null;
+  file_name?: string | null;
+  format_verified?: boolean | null;
 }
 
 export type DiscoveryMethod =
@@ -40,7 +42,8 @@ export type DiscoveryMethod =
   | "registry"
   | "configuration"
   | "drivers"
-  | "listeners";
+  | "listeners"
+  | "files";
 
 export type DiscoveryMode = "combined" | "quick" | "selective";
 
@@ -105,6 +108,13 @@ export interface ErrorResponse {
   retryable: boolean;
 }
 
+export type FilePickKind = "file" | "directory";
+
+export interface FileSelection {
+  kind: FilePickKind;
+  path: string;
+}
+
 export interface HealthResponse {
   status: "ok";
 }
@@ -145,7 +155,8 @@ export type ObjectKind =
   | "driver"
   | "platform"
   | "infobase"
-  | "listener";
+  | "listener"
+  | "file";
 
 export interface SettingsPatch {
   theme?: Theme;
@@ -160,7 +171,10 @@ export type SourceType =
   | "sql_server"
   | "ssms"
   | "one_c"
-  | "unknown";
+  | "unknown"
+  | "sqlite"
+  | "excel"
+  | "csv";
 
 export type StorageStatus = "ready" | "unavailable";
 

@@ -21,6 +21,9 @@ PRODUCTS = {
     SourceType.SSMS: "SQL Server Management Studio",
     SourceType.ONE_C: "1C:Enterprise",
     SourceType.UNKNOWN: "TCP",
+    SourceType.SQLITE: "SQLite",
+    SourceType.EXCEL: "Excel",
+    SourceType.CSV: "CSV",
 }
 STATUS_ORDER = {
     DiscoveryStatus.UNSUPPORTED: 8,
@@ -42,7 +45,7 @@ def group_key(evidence: Evidence) -> GroupKey:
         identity = evidence.owner or 0
     elif evidence.object_kind == ObjectKind.DRIVER:
         identity = evidence.metadata.driver_major or 0
-    elif evidence.object_kind == ObjectKind.INFOBASE:
+    elif evidence.object_kind in (ObjectKind.INFOBASE, ObjectKind.FILE):
         identity = evidence.discriminator or 0
     elif evidence.object_kind in (ObjectKind.PLATFORM, ObjectKind.CLIENT):
         identity = evidence.version or ""
@@ -131,6 +134,8 @@ def summarize(
         else preferred.metadata
     )
     product = PRODUCTS[source]
+    if kind == ObjectKind.FILE and source == SourceType.UNKNOWN:
+        product = "File"
     if kind == ObjectKind.DRIVER and metadata.driver_major:
         product = f"ODBC Driver {metadata.driver_major} for SQL Server"
     elif preferred.instance_name == "SQLBrowser":
