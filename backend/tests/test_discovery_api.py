@@ -63,3 +63,11 @@ def test_start_poll_and_cancel_are_authenticated(client: TestClient) -> None:
     assert client.get(path, headers=AUTH).json()["found"] == 0
     assert client.post(f"{path}/cancel", headers=AUTH).status_code == 200
     assert client.get(f"{ROOT}/{uuid4()}", headers=AUTH).status_code == 404
+
+
+def test_file_job_requires_private_transport_and_known_kind(client: TestClient) -> None:
+    body = {"kind": "query", "path": "SYNTHETIC_SECRET"}
+    assert client.post(f"{ROOT}/files", json=body).status_code == 401
+    invalid = client.post(f"{ROOT}/files", headers=AUTH, json=body)
+    assert invalid.status_code == 422
+    assert "SYNTHETIC_SECRET" not in invalid.text

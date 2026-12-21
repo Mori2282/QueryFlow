@@ -116,3 +116,26 @@ def test_paths_cannot_escape_and_unavailable_is_a_controlled_failure(
         list(provider(root / "missing", FilePickKind.DIRECTORY).discover(lambda: None))
     CreateJunction(str(outside), str(root / "escape"))
     assert list(provider(root, FilePickKind.DIRECTORY).discover(lambda: None)) == []
+
+
+@WINDOWS
+def test_selected_file_with_unknown_format_and_cooperative_stop(tmp_path: Path) -> None:
+    unknown = tmp_path / "unrecognized.txt"
+    unknown.write_text("a,b\n1,2\n")
+    (candidate,) = provider(unknown, FilePickKind.FILE).discover(lambda: None)
+    assert candidate.metadata.format_verified is False
+    assert candidate.status == DiscoveryStatus.UNSUPPORTED
+
+    class StopScan(Exception):
+        pass
+
+    checks = 0
+
+    def stop_after_start() -> None:
+        nonlocal checks
+        checks += 1
+        if checks == 2:
+            raise StopScan
+
+    with pytest.raises(StopScan):
+        list(provider(tmp_path, FilePickKind.DIRECTORY).discover(stop_after_start))

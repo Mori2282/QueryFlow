@@ -243,6 +243,54 @@ test("installed QueryFlow boot, IPC and first screen", {
           : "document.querySelector('.overview-page') !== null",
       ),
     );
+    if (mode === "discovery") {
+      const code =
+        await evaluate(`window.__TAURI_INTERNALS__.invoke('start_discovery', {
+        selection: { consent: false, mode: 'quick', methods: [] },
+      }).then(() => null, (error) => error.code)`);
+      assert.equal(code, "discovery_consent_required");
+      await evaluate("location.hash='#/sources'");
+      await until(() =>
+        evaluate("document.querySelector('.discovery-panel') !== null"),
+      );
+      assert.equal(
+        await evaluate(
+          "document.querySelector('.discovery-panel [type=submit]').disabled",
+        ),
+        true,
+      );
+      await evaluate(
+        "document.querySelector('.discovery-method-options summary').click()",
+      );
+      await evaluate(
+        "document.querySelector('.discovery-panel input[value=selective]').click()",
+      );
+      await until(() =>
+        evaluate(
+          "document.querySelector('.discovery-panel input[value=processes]') !== null",
+        ),
+      );
+      await evaluate(
+        "document.querySelector('.discovery-panel input[value=processes]').click()",
+      );
+      await evaluate(
+        "document.querySelector('.discovery-panel input[name=discovery-consent]').click()",
+      );
+      await evaluate(
+        "document.querySelector('.discovery-panel [type=submit]').click()",
+      );
+      await until(() =>
+        evaluate(
+          "document.querySelector('.discovery-report[data-status=completed]') !== null",
+        ),
+      );
+      assert.equal(
+        await evaluate(
+          "document.querySelectorAll('.discovery-methods li').length",
+        ),
+        1,
+      );
+    }
     if (mode === "toggle") {
       await evaluate("location.hash='#/appearance'");
       await until(() =>

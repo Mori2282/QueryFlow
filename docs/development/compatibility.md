@@ -20,6 +20,10 @@ TanStack Query 5.108.7 и Zustand 5.1.0 проверены с React 19.3.1, Type
 
 Студия использует существующие React, Tauri IPC, WebView2, FastAPI, Pydantic, SQLAlchemy Core и Alembic с теми же lock-файлами. В WebView2 на Windows 11 проверены вложенная цветовая схема для предпросмотра, нативные контролы, система токенов CSS и приоритет системного reduced motion. Миграция SQLite проверена с предыдущими ревизиями и при отказе записи. [Результаты Phase 2C](../PROGRESS.md#phase-2c--appearance-studio).
 
+## Discovery Engine в Phase 2E
+
+Windows-провайдеры используют стандартные библиотеки CPython 3.13 `ctypes` и `winreg`. Для системных диалогов Tauri приложение напрямую использует уже закреплённый `windows` 0.62.2 с COM и Shell API. Новых версий npm и Python-зависимостей этот этап не вводит. [Результаты Phase 2E](../../Phase%202E/README.md)
+
 ## Компоненты следующих этапов
 
 | Область | Выбранное семейство или кандидат | Что осталось проверить |

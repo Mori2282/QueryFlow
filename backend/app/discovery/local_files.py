@@ -30,7 +30,7 @@ def normalized_local_path(path: Path) -> Path:
         or not path.drive[0].isalpha()
         or len(path.parts) < 2
         or ".." in path.parts
-        or any(":" in part or part.endswith((".", " ")) for part in path.parts[1:])
+        or any(os.path.isreserved(part) for part in path.parts[1:])
     ):
         raise UnsafeLocalPath
     drive_type = c.WinDLL("kernel32").GetDriveTypeW
@@ -81,12 +81,12 @@ class LocalFiles:
             str(path), access, 3, None, 3, flags, None
         )  # OPEN_EXISTING, no delete sharing
         if handle == c.c_void_p(-1).value:
-            raise OSError(c.get_last_error())
+            raise c.WinError()
         assert isinstance(handle, int)
         try:
             attributes = (w.DWORD * 2)()
             if not self._info(handle, 9, attributes, c.sizeof(attributes)):
-                raise OSError(c.get_last_error())
+                raise c.WinError()
             if (
                 attributes[0] & ATTR_REPARSE
                 or bool(attributes[0] & ATTR_DIRECTORY) != directory
@@ -151,6 +151,6 @@ class LocalFiles:
                         raise UnsafeLocalPath
                     offset += next_offset
             if c.get_last_error() != 18:  # ERROR_NO_MORE_FILES
-                raise OSError(c.get_last_error())
+                raise c.WinError()
         finally:
             self._close(handle)

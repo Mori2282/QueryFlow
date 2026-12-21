@@ -1,9 +1,7 @@
 """Read-only Windows inventory primitives."""
 
 import ctypes as c
-import os
 import socket
-import stat
 import sys
 from collections.abc import Callable, Iterator
 from ctypes import wintypes as w
@@ -14,6 +12,8 @@ from app.discovery.domain import ProviderUnavailable
 
 if sys.platform == "win32":
     import winreg
+
+    from app.discovery.local_files import LocalFiles, UnsafeLocalPath
 
 Checkpoint = Callable[[], None]
 LIMIT = 4096
@@ -290,12 +290,12 @@ class WindowsInventory:
                             yield name, value, view
 
     def config(self, path: Path) -> str | None:
-        if not local_regular_file(path):
+        if sys.platform != "win32":
             return None
         try:
-            with path.open("rb") as file:
+            with LocalFiles().open(path) as file:
                 data = file.read(MAX_CONFIG_BYTES + 1)
-        except FileNotFoundError:
+        except (FileNotFoundError, UnsafeLocalPath):
             return None
         if len(data) > MAX_CONFIG_BYTES:
             raise ProviderUnavailable
@@ -309,22 +309,3 @@ class WindowsInventory:
                 return data.decode("cp1251")
             except UnicodeError:
                 raise ProviderUnavailable from None
-
-
-def local_regular_file(path: Path) -> bool:
-    if sys.platform != "win32" or not path.is_absolute() or len(path.drive) != 2:
-        return False
-    if ".." in path.parts or any(":" in part for part in path.parts[1:]):
-        return False
-    drive_type = c.WinDLL("kernel32").GetDriveTypeW
-    drive_type.argtypes, drive_type.restype = [w.LPCWSTR], w.UINT
-    if drive_type(path.anchor) not in (2, 3):  # removable and fixed local media
-        return False
-    try:
-        for component in (*reversed(path.parents), path):
-            info = os.lstat(component)
-            if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                return False
-        return stat.S_ISREG(info.st_mode)
-    except FileNotFoundError:
-        return False
