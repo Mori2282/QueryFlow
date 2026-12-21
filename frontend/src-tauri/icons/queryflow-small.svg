@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>QueryFlow Liquid Infinity</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#231a37"/>
+      <stop offset="1" stop-color="#0b0b10"/>
+    </linearGradient>
+    <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="38" y1="187" x2="215" y2="68">
+      <stop stop-color="#d0a6ff"/>
+      <stop offset=".22" stop-color="#fff0fb"/>
+      <stop offset=".48" stop-color="#ae94ff"/>
+      <stop offset=".67" stop-color="#e9e9ff"/>
+      <stop offset=".86" stop-color="#a1ceff"/>
+      <stop offset="1" stop-color="#f8e6e5"/>
+    </linearGradient>
+    <path id="loop" d="M128 129C103 115 74 105 50 126C24 149 31 182 59 185C88 188 113 158 128 129C144 100 165 73 193 71C222 69 230 101 205 125C184 147 153 143 128 129Z"/>
+    <path id="bridge" d="M108 159C116 149 122 140 128 129C134 117 142 105 150 96"/>
+  </defs>
+  <rect x="7" y="7" width="242" height="242" rx="54" fill="url(#tile)" stroke="#594677" stroke-width="4"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#loop" stroke="#644ca7" stroke-width="31"/>
+    <use href="#loop" stroke="url(#glass)" stroke-width="23"/>
+    <use href="#bridge" stroke="#191025" stroke-width="36"/>
+    <use href="#bridge" stroke="url(#glass)" stroke-width="23"/>
+  </g>
+</svg>

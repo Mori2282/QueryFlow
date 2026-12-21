@@ -1,32 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="QueryFlow">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>QueryFlow Liquid Infinity</title>
   <defs>
-    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#292539"/>
-      <stop offset=".55" stop-color="#15131f"/>
-      <stop offset="1" stop-color="#0b0a10"/>
+    <linearGradient id="tile" x1="0" x2=".85" y1="0" y2="1">
+      <stop stop-color="#21182f"/>
+      <stop offset=".58" stop-color="#14121c"/>
+      <stop offset="1" stop-color="#0b0b10"/>
     </linearGradient>
-    <linearGradient id="edge" x1=".15" y1="0" x2=".95" y2="1">
-      <stop stop-color="#ded0fc"/>
-      <stop offset=".5" stop-color="#645479"/>
-      <stop offset="1" stop-color="#a88cdf"/>
-    </linearGradient>
-    <linearGradient id="mark" x1=".15" y1="0" x2=".9" y2="1">
-      <stop stop-color="#f8eeff"/>
-      <stop offset=".39" stop-color="#c5b4ff"/>
-      <stop offset=".72" stop-color="#a081ff"/>
-      <stop offset="1" stop-color="#8060eb"/>
-    </linearGradient>
-    <radialGradient id="light">
-      <stop stop-color="#b391fe" stop-opacity=".37"/>
-      <stop offset="1" stop-color="#a488f3" stop-opacity="0"/>
+    <radialGradient id="aura" cx=".62" cy=".46" r=".57">
+      <stop stop-color="#654abc" stop-opacity=".33"/>
+      <stop offset="1" stop-color="#422969" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="rim" x1=".2" x2=".8" y1="0" y2="1">
+      <stop stop-color="#af9bdb" stop-opacity=".62"/>
+      <stop offset=".52" stop-color="#49395f" stop-opacity=".47"/>
+      <stop offset="1" stop-color="#8169aa" stop-opacity=".7"/>
+    </linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="35" y1="183" x2="216" y2="70">
+      <stop stop-color="#bc94f8"/>
+      <stop offset=".12" stop-color="#faf0f9"/>
+      <stop offset=".28" stop-color="#8560c1"/>
+      <stop offset=".5" stop-color="#c5c6e8"/>
+      <stop offset=".69" stop-color="#6f9ed6"/>
+      <stop offset=".85" stop-color="#d8bcfa"/>
+      <stop offset="1" stop-color="#fff3d9"/>
+    </linearGradient>
+    <linearGradient id="volume" gradientUnits="userSpaceOnUse" x1="94" y1="65" x2="168" y2="190">
+      <stop stop-color="#e8e8f2"/>
+      <stop offset=".17" stop-color="#5a427c"/>
+      <stop offset=".33" stop-color="#bca7e9"/>
+      <stop offset=".48" stop-color="#484263"/>
+      <stop offset=".62" stop-color="#f0ebfb"/>
+      <stop offset=".8" stop-color="#707fb7"/>
+      <stop offset="1" stop-color="#312242"/>
+    </linearGradient>
+    <linearGradient id="spark" gradientUnits="userSpaceOnUse" x1="39" y1="165" x2="217" y2="87">
+      <stop stop-color="#ffe2c3"/>
+      <stop offset=".18" stop-color="#fffaff"/>
+      <stop offset=".41" stop-color="#a78bfa"/>
+      <stop offset=".64" stop-color="#8bd8f8"/>
+      <stop offset=".82" stop-color="#e8e8f2"/>
+      <stop offset="1" stop-color="#fff2df"/>
+    </linearGradient>
+    <filter id="soft">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <path id="loop" d="M128 129C103 115 74 105 50 126C24 149 31 182 59 185C88 188 113 158 128 129C144 100 165 73 193 71C222 69 230 101 205 125C184 147 153 143 128 129Z"/>
+    <path id="bridge" d="M104 165C114 153 122 141 128 129C135 116 142 105 152 94"/>
   </defs>
-  <rect x="7" y="7" width="242" height="242" rx="57" fill="#14111b"/>
-  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#glass)" stroke="url(#edge)" stroke-width="4"/>
-  <ellipse cx="93" cy="69" rx="92" ry="62" fill="url(#light)"/>
-  <g stroke="url(#mark)" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M128 50 201 91v74l-73 41-73-41V91Z" fill="#211935" fill-opacity=".72"/>
-    <path d="m55 91 73 43 73-43m-73 43v72M90 71l74 43v37l-36-20" fill="none"/>
+  <rect x="7" y="7" width="242" height="242" rx="58" fill="url(#tile)" stroke="url(#rim)" stroke-width="2"/>
+  <rect x="10" y="10" width="236" height="236" rx="55" fill="url(#aura)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#loop" stroke="#8260dd" stroke-width="24" opacity=".31" filter="url(#soft)"/>
+    <use href="#loop" stroke="#090812" stroke-width="22"/>
+    <use href="#loop" stroke="url(#edge)" stroke-width="18"/>
+    <use href="#loop" stroke="url(#volume)" stroke-width="14.8"/>
+    <use href="#loop" stroke="#211934" stroke-width="8" opacity=".61"/>
+    <path d="M49 121C28 140 27 161 36 174M52 189C72 193 86 184 102 166M153 141C175 148 194 145 209 130M157 85C171 71 185 63 200 65C213 66 224 76 226 91" stroke="url(#spark)" stroke-width="2.9" opacity=".91"/>
+    <path d="M43 149C50 127 73 121 93 125M179 133C201 128 215 109 217 98" stroke="#a3d8fc" stroke-width="1.7" opacity=".77"/>
+    <use href="#bridge" stroke="#161020" stroke-width="22"/>
+    <use href="#bridge" stroke="url(#edge)" stroke-width="18"/>
+    <use href="#bridge" stroke="url(#volume)" stroke-width="14.8"/>
+    <path d="M103 166C115 152 125 134 132 121C139 110 145 101 152 94" stroke="url(#spark)" stroke-width="3.1" opacity=".91"/>
+    <path d="M111 166C123 151 133 134 142 119" stroke="#8bd8f8" stroke-width="1.6" opacity=".68"/>
   </g>
-  <path d="M28 66a42 42 0 0 1 43-38h105" fill="none" stroke="#f4e9ff" stroke-opacity=".34" stroke-width="2" stroke-linecap="round"/>
 </svg>

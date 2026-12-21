@@ -1,5 +1,7 @@
 # Скриншоты Phase 2A
 
+Оригинальная иконка QueryFlow 0.2.2 и кадры Windows находятся в [галерее Liquid Infinity](liquid-infinity/README.md).
+
 Заставка установленного прототипа и запись перехода в Overview находятся в [галерее Phase 2D](phase-2d/README.md).
 
 Тему, материалы и движение можно посмотреть в [галерее Appearance Studio](phase-2c/README.md).

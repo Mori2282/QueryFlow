@@ -109,6 +109,7 @@ if ($Smoke) {
 Push-Location $frontend
 try {
     Invoke-Checked npm.cmd @('ci')
+    Invoke-Checked node @('../scripts/export-windows-icon.mjs', '--check')
     Invoke-Checked npm.cmd @('run', 'check')
     # Tauri runs the locked frontend type-check and Vite build via beforeBuildCommand.
     Invoke-Checked npm.cmd ($buildArguments + @('--', '--locked'))

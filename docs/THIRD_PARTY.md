@@ -6,7 +6,7 @@
 |---|---|
 | Inter Variable и JetBrains Mono Variable | Пакеты Fontsource, SIL Open Font License 1.1. В репозитории сохранены точные тексты лицензий поставщика. [Inter](../frontend/public/licenses/inter-OFL.txt) · [JetBrains Mono](../frontend/public/licenses/jetbrains-mono-OFL.txt) |
 | Два WebP Spatial Edition | Иллюстрации для QueryFlow созданы через ImageGen и оптимизированы с сохранением прозрачности. [Происхождение и промпты](design/DESIGN_SYSTEM.md#происхождение-графики) · [Условия использования ImageGen](https://openai.com/policies/terms-of-use/) |
-| Фирменный знак, пиктограммы и иконка приложения | Оригинальный SVG Spatial Edition растеризуется штатным Tauri CLI. ICO содержит размеры 16, 24, 32, 48, 64 и 256 px. [Пиктограммы](../frontend/src/components/Icon.tsx) · [SVG](../frontend/src-tauri/icons/queryflow.svg) · [ICO](../frontend/src-tauri/icons/icon.ico) |
+| Фирменный знак, пиктограммы и иконка приложения | Оригинальная векторная лента QueryFlow растеризуется штатным Tauri CLI. ICO содержит девять кадров от 16 до 256 px. [Пиктограммы](../frontend/src/components/Icon.tsx) · [SVG](../frontend/src-tauri/icons/queryflow.svg) · [Компактный SVG](../frontend/src-tauri/icons/queryflow-small.svg) · [ICO](../frontend/src-tauri/icons/icon.ico) |
 | Нативные скриншоты и короткая запись | Снимки собственных экранов QueryFlow с изолированным тестовым профилем. [Галерея](screenshots/README.md) |
 
 Исходные визуальные референсы и промежуточные захваты остаются в локальной рабочей копии. Лицензия на исходники самого QueryFlow требует отдельного решения владельца проекта.
