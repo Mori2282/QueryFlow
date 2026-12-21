@@ -389,6 +389,40 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
 
     if (process.env.QUERYFLOW_QA_DISCOVERY === "1") {
       await t.test(
+        "manual connection draft works before any discovery",
+        async () => {
+          await go("#/sources", ".manual-connection");
+          await click(".manual-connection summary");
+          await setInput('[name="manual-name"]', "Synthetic source");
+          await setInput(
+            '[name="manual-host"]',
+            "https://invalid.example/path",
+          );
+          await setInput('[name="manual-database"]', "sample");
+          await click(".manual-form [type=submit]");
+          await waitFor("document.querySelector('.manual-form [role=alert]')");
+          await setSelect('[name="manual-kind"]', "sql_server");
+          await setInput('[name="manual-host"]', "db.example");
+          await setInput('[name="manual-instance"]', "TEST");
+          await setSelect('[name="manual-auth"]', "integrated");
+          await click(".manual-form [type=submit]");
+          await waitFor("document.querySelector('.manual-preview')");
+          assert.match(
+            await evaluate(
+              "document.querySelector('.manual-preview').textContent",
+            ),
+            /Synthetic source.*db\.example.*TEST.*Windows/,
+          );
+          assert.equal(
+            await evaluate(
+              "Boolean(document.querySelector('.discovery-report'))",
+            ),
+            false,
+          );
+        },
+      );
+
+      await t.test(
         "local discovery needs consent and receives a real snapshot",
         async () => {
           await savePreferences("dark", "ru");

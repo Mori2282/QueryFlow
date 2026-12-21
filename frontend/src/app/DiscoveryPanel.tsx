@@ -18,6 +18,7 @@ import {
 } from "../api/desktop";
 import { Button, Card, ErrorState } from "../components/ui";
 import { type DiscoveryLabels, discoveryLabels } from "./discovery-labels";
+import { ManualConnection } from "./ManualConnection";
 import type { RuntimeStatus } from "./runtime";
 
 const methods: DiscoveryMethod[] = [
@@ -153,6 +154,16 @@ export function DiscoveryPanel({
   const lost =
     job.isError && describeError(job.error).code === "discovery_not_found";
   const running = start.isPending || pick.isPending || searching;
+  const sqlite = Array.from(
+    new Map(
+      [...files, ...(report?.sources ?? [])]
+        .filter(
+          (entry) =>
+            entry.source_type === "sqlite" && entry.metadata?.format_verified,
+        )
+        .map((entry) => [entry.id, entry]),
+    ).values(),
+  );
   const seconds = report
     ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
         report.elapsed_ms / 1000,
@@ -160,215 +171,223 @@ export function DiscoveryPanel({
     : "";
 
   return (
-    <Card className="discovery-panel" aria-labelledby={title}>
-      <div className="discovery-heading">
-        <h2 id={title}>{text.title}</h2>
-        <p>{text.scope}</p>
-      </div>
-      <form
-        className="discovery-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (
-            !consent ||
-            !ready ||
-            running ||
-            (mode === "selective" && selection.length === 0)
-          )
-            return;
-          setConsent(false);
-          start.mutate({
-            consent: true,
-            mode,
-            methods: mode === "selective" ? selection : [],
-          });
-        }}
-      >
-        <details className="discovery-method-options">
-          <summary>
-            {text.settings} · {text[mode]}
-          </summary>
-          <fieldset disabled={running}>
-            <legend>{text.chooseMode}</legend>
-            <div className="discovery-options">
-              {modes.map((value) => (
-                <label key={value}>
-                  <input
-                    type="radio"
-                    name="discovery-mode"
-                    value={value}
-                    checked={mode === value}
-                    onChange={() => {
-                      setMode(value);
-                      setConsent(false);
-                    }}
-                  />
-                  {text[value]}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          {mode === "selective" && (
-            <fieldset disabled={running}>
-              <legend>{text.settings}</legend>
-              <div className="discovery-options">
-                {methods.map((method) => (
-                  <label key={method}>
-                    <input
-                      type="checkbox"
-                      value={method}
-                      checked={selection.includes(method)}
-                      onChange={() => {
-                        setSelection((selected) =>
-                          selected.includes(method)
-                            ? selected.filter((item) => item !== method)
-                            : [...selected, method],
-                        );
-                        setConsent(false);
-                      }}
-                    />
-                    {text.methods[method]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-        </details>
-        <div className="discovery-actions">
-          <label>
-            <input
-              type="checkbox"
-              name="discovery-consent"
-              checked={consent}
-              disabled={running || !ready}
-              onChange={(event) => setConsent(event.target.checked)}
-            />
-            {text.consent}
-          </label>
-          <Button
-            type="submit"
-            variant="primary"
-            busy={start.isPending}
-            disabled={
+    <>
+      <ManualConnection
+        locale={locale}
+        candidates={sqlite}
+        pick={() => pick.mutate("file")}
+        busy={!ready || running}
+      />
+      <Card className="discovery-panel" aria-labelledby={title}>
+        <div className="discovery-heading">
+          <h2 id={title}>{text.title}</h2>
+          <p>{text.scope}</p>
+        </div>
+        <form
+          className="discovery-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (
               !consent ||
               !ready ||
               running ||
               (mode === "selective" && selection.length === 0)
-            }
-          >
-            {text.start}
-          </Button>
-          {searching && id && (
+            )
+              return;
+            setConsent(false);
+            start.mutate({
+              consent: true,
+              mode,
+              methods: mode === "selective" ? selection : [],
+            });
+          }}
+        >
+          <details className="discovery-method-options">
+            <summary>
+              {text.settings} · {text[mode]}
+            </summary>
+            <fieldset disabled={running}>
+              <legend>{text.chooseMode}</legend>
+              <div className="discovery-options">
+                {modes.map((value) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="discovery-mode"
+                      value={value}
+                      checked={mode === value}
+                      onChange={() => {
+                        setMode(value);
+                        setConsent(false);
+                      }}
+                    />
+                    {text[value]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {mode === "selective" && (
+              <fieldset disabled={running}>
+                <legend>{text.settings}</legend>
+                <div className="discovery-options">
+                  {methods.map((method) => (
+                    <label key={method}>
+                      <input
+                        type="checkbox"
+                        value={method}
+                        checked={selection.includes(method)}
+                        onChange={() => {
+                          setSelection((selected) =>
+                            selected.includes(method)
+                              ? selected.filter((item) => item !== method)
+                              : [...selected, method],
+                          );
+                          setConsent(false);
+                        }}
+                      />
+                      {text.methods[method]}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+          </details>
+          <div className="discovery-actions">
+            <label>
+              <input
+                type="checkbox"
+                name="discovery-consent"
+                checked={consent}
+                disabled={running || !ready}
+                onChange={(event) => setConsent(event.target.checked)}
+              />
+              {text.consent}
+            </label>
             <Button
-              busy={cancel.isPending}
-              disabled={!ready || report?.status === "cancelling"}
-              onClick={() => cancel.mutate(id)}
+              type="submit"
+              variant="primary"
+              busy={start.isPending}
+              disabled={
+                !consent ||
+                !ready ||
+                running ||
+                (mode === "selective" && selection.length === 0)
+              }
             >
-              {text.cancel}
+              {text.start}
             </Button>
+            {searching && id && (
+              <Button
+                busy={cancel.isPending}
+                disabled={!ready || report?.status === "cancelling"}
+                onClick={() => cancel.mutate(id)}
+              >
+                {text.cancel}
+              </Button>
+            )}
+          </div>
+        </form>
+        <section className="discovery-files">
+          <h3>{text.filesTitle}</h3>
+          <p>{text.fileScope}</p>
+          <div className="discovery-actions">
+            <Button
+              disabled={!ready || running}
+              onClick={() => pick.mutate("file")}
+            >
+              {text.chooseFile}
+            </Button>
+            <Button
+              disabled={!ready || running}
+              onClick={() => pick.mutate("directory")}
+            >
+              {text.chooseFolder}
+            </Button>
+          </div>
+          {files.length > 0 && (
+            <>
+              <h4>{text.selectedFiles}</h4>
+              <ul className="discovery-results">
+                {files.map((file) => (
+                  <li key={file.id}>
+                    <span>{file.metadata?.file_name}</span>{" "}
+                    <Button
+                      variant="quiet"
+                      onClick={() =>
+                        useSessionJob.setState((state) => ({
+                          files: state.files.filter(
+                            (item) => item.id !== file.id,
+                          ),
+                        }))
+                      }
+                    >
+                      {text.removeFile}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
-        </div>
-      </form>
-      <section className="discovery-files">
-        <h3>{text.filesTitle}</h3>
-        <p>{text.fileScope}</p>
-        <div className="discovery-actions">
+        </section>
+        {!ready && <p role="status">{text.offline}</p>}
+        {issue && (
+          <ErrorState>
+            {text.stopped} {describeError(issue).code}
+          </ErrorState>
+        )}
+        {job.isError && ready && (
           <Button
-            disabled={!ready || running}
-            onClick={() => pick.mutate("file")}
+            onClick={() => {
+              if (lost) useSessionJob.setState({ id: null });
+              else void job.refetch();
+            }}
           >
-            {text.chooseFile}
+            {lost ? text.clear : text.retry}
           </Button>
-          <Button
-            disabled={!ready || running}
-            onClick={() => pick.mutate("directory")}
-          >
-            {text.chooseFolder}
-          </Button>
-        </div>
-        {files.length > 0 && (
-          <>
-            <h4>{text.selectedFiles}</h4>
-            <ul className="discovery-results">
-              {files.map((file) => (
-                <li key={file.id}>
-                  <span>{file.metadata?.file_name}</span>{" "}
-                  <Button
-                    variant="quiet"
-                    onClick={() =>
-                      useSessionJob.setState((state) => ({
-                        files: state.files.filter(
-                          (item) => item.id !== file.id,
-                        ),
-                      }))
-                    }
-                  >
-                    {text.removeFile}
-                  </Button>
+        )}
+        {report && (
+          <div className="discovery-report" data-status={report.status}>
+            <div className="discovery-summary">
+              <strong role="status">{text.job[report.status]}</strong>
+              <span>
+                {text.found} <b>{report.found}</b>
+              </span>
+              <span>
+                {text.duplicates} <b>{report.duplicates}</b>
+              </span>
+              <span>
+                {text.elapsed}{" "}
+                <b>
+                  {seconds} {locale === "ru" ? "с" : "s"}
+                </b>
+              </span>
+            </div>
+            <ul className="discovery-methods" aria-label={text.settings}>
+              {report.methods.map((row) => (
+                <li key={row.method}>
+                  {text.methods[row.method]} · {text.method[row.status]}
                 </li>
               ))}
             </ul>
-          </>
-        )}
-      </section>
-      {!ready && <p role="status">{text.offline}</p>}
-      {issue && (
-        <ErrorState>
-          {text.stopped} {describeError(issue).code}
-        </ErrorState>
-      )}
-      {job.isError && ready && (
-        <Button
-          onClick={() => {
-            if (lost) useSessionJob.setState({ id: null });
-            else void job.refetch();
-          }}
-        >
-          {lost ? text.clear : text.retry}
-        </Button>
-      )}
-      {report && (
-        <div className="discovery-report" data-status={report.status}>
-          <div className="discovery-summary">
-            <strong role="status">{text.job[report.status]}</strong>
-            <span>
-              {text.found} <b>{report.found}</b>
-            </span>
-            <span>
-              {text.duplicates} <b>{report.duplicates}</b>
-            </span>
-            <span>
-              {text.elapsed}{" "}
-              <b>
-                {seconds} {locale === "ru" ? "с" : "s"}
-              </b>
-            </span>
+            {report.limited && <p>{text.limited}</p>}
+            {report.sources.length > 0 ? (
+              <ul className="discovery-results">
+                {report.sources.map((source) => (
+                  <Result
+                    key={source.id}
+                    source={source}
+                    text={text}
+                    selected={files.some((file) => file.id === source.id)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              !searching &&
+              report.status === "completed" && <p>{text.noResults}</p>
+            )}
           </div>
-          <ul className="discovery-methods" aria-label={text.settings}>
-            {report.methods.map((row) => (
-              <li key={row.method}>
-                {text.methods[row.method]} · {text.method[row.status]}
-              </li>
-            ))}
-          </ul>
-          {report.limited && <p>{text.limited}</p>}
-          {report.sources.length > 0 ? (
-            <ul className="discovery-results">
-              {report.sources.map((source) => (
-                <Result
-                  key={source.id}
-                  source={source}
-                  text={text}
-                  selected={files.some((file) => file.id === source.id)}
-                />
-              ))}
-            </ul>
-          ) : (
-            !searching &&
-            report.status === "completed" && <p>{text.noResults}</p>
-          )}
-        </div>
-      )}
-    </Card>
+        )}
+      </Card>
+    </>
   );
 }

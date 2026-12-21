@@ -73,14 +73,47 @@
   border-radius: var(--radius-control);
   background: var(--surface);
 }
+.discovery-identifiers {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.manual-connection {
+  padding: var(--space-3) var(--space-4);
+}
+.manual-connection summary {
+  cursor: pointer;
+  font-weight: 580;
+  padding-block: var(--space-2);
+}
+.manual-connection p,
+.manual-connection small {
+  color: var(--text-muted);
+}
+.manual-form,
+.manual-grid,
+.manual-file {
+  display: grid;
+  gap: var(--space-3);
+}
+.manual-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+}
+.manual-preview {
+  padding: var(--space-3);
+  margin-block-start: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
+.manual-preview p {
+  margin: var(--space-1) 0;
+}
 .discovery-results summary small {
   margin-inline-start: var(--space-2);
   color: var(--text-muted);
 }
 .discovery-results details p + p {
   margin-block-start: var(--space-1);
-}
-.discovery-identifiers {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
 }
