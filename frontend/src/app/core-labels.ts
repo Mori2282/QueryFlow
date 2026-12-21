@@ -28,7 +28,7 @@ export const coreMessages = {
     },
     sources: {
       subtitle:
-        "Каталог запланированных интеграций. Подключение будет доступно на следующих этапах.",
+        "Найдите локальные источники, проверьте файлы или подготовьте параметры подключения.",
       categories: "Категории источников",
       search: "Поиск по названию",
       all: "Все",
@@ -88,7 +88,7 @@ export const coreMessages = {
     },
     sources: {
       subtitle:
-        "A catalog of planned integrations. Connections will become available in later phases.",
+        "Discover local sources, check files, or prepare connection settings.",
       categories: "Source categories",
       search: "Search by name",
       all: "All sources",
