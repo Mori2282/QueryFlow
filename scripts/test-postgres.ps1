@@ -1,6 +1,7 @@
 param(
     [string]$PostgresBin = 'C:/Program Files/PostgreSQL/17/bin',
-    [string]$OpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe'
+    [string]$OpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe',
+    [switch]$Packaged
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +75,9 @@ try {
     Push-Location (Join-Path $root 'backend')
     try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py') }
     finally { Pop-Location }
+    if ($Packaged) {
+        Invoke-Checked $python @((Join-Path $root 'scripts/test-connection-sidecar.py'), '--postgres-port', "$port")
+    }
 } finally {
     foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
     if ($started) { Invoke-Checked $pgctl @('-D', $data, '-w', '-m', 'fast', 'stop') }

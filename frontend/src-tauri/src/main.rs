@@ -86,8 +86,18 @@ fn main() -> tauri::Result<()> {
 
     builder.build(context)?.run(|app, event| {
         #[cfg(windows)]
-        if matches!(event, tauri::RunEvent::Exit) {
-            app.state::<sidecar::Runtime>().shutdown();
+        match event {
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" => {
+                // Request app exit so shutting down does not depend on WebView destruction.
+                api.prevent_close();
+                app.exit(0);
+            }
+            tauri::RunEvent::Exit => app.state::<sidecar::Runtime>().shutdown(),
+            _ => {}
         }
         #[cfg(not(windows))]
         let _ = (app, event);

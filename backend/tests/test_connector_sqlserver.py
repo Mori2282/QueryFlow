@@ -1,5 +1,7 @@
+import socket
 import sys
 from importlib import import_module
+from threading import Event
 from time import monotonic
 
 import pytest
@@ -24,6 +26,7 @@ from app.connectors.sqlserver import (
     connection_string,
     sqlserver_error,
 )
+from app.connectors.worker import run_probe
 
 
 def target(
@@ -88,6 +91,19 @@ def test_real_odbc_inventories_driver_without_assuming_a_server(
         target(), Deadline(monotonic() + 2, lambda: False)
     )
     assert result.code is ProbeCode.DRIVER_MISSING
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")
+def test_real_odbc_reports_an_unavailable_loopback_server() -> None:
+    if DRIVER not in import_module("pyodbc").drivers():
+        pytest.skip("ODBC Driver 18 for SQL Server is not installed")
+    with socket.socket() as reserved_port:
+        reserved_port.bind(("127.0.0.1", 0))
+        target_settings = target(integrated=True).settings.model_copy(
+            update={"port": reserved_port.getsockname()[1], "timeout_seconds": 4}
+        )
+        result = run_probe(ProbeInput(target_settings), Event())
+    assert result.code in {ProbeCode.TIMEOUT, ProbeCode.SERVER_UNAVAILABLE}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")

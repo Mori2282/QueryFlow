@@ -15,6 +15,8 @@ from app.connections.credentials import (
 from app.connections.domain import ProfileInput, ProfileSettings, ProfileUpdate
 from app.connections.repository import ProfileConflict, ProfileRepository
 from app.connections.service import ConnectionManager
+from app.connectors.domain import ProbeCode
+from app.connectors.jobs import ProbeJobs, ProbeStatus
 from app.storage import SettingsStore
 
 SYNTHETIC = "fixture-secret-я"
@@ -67,6 +69,27 @@ def settings(host: str = "example.invalid") -> ProfileSettings:
 
 def secret(mode: CredentialStorage = CredentialStorage.WINDOWS) -> CredentialInput:
     return CredentialInput(revision=1, password=SecretStr(SYNTHETIC), storage=mode)
+
+
+def test_probe_reports_unavailable_windows_credentials(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path)
+    store.migrate()
+    vault = Vault()
+    manager = ConnectionManager(ProfileRepository(store), credentials=vault)
+    jobs = ProbeJobs(manager)
+    try:
+        profile = manager.create(ProfileInput(settings=settings()))
+        manager.set_credential(profile.id, secret())
+        vault.available = False
+        probe = jobs.start(profile.id, profile.revision)
+        assert probe.status is ProbeStatus.FINISHED
+        assert probe.result is not None
+        assert probe.result.code is ProbeCode.CREDENTIAL_STORE_UNAVAILABLE
+        assert probe.result.elapsed_ms == 0
+    finally:
+        jobs.close()
+        manager.close()
+        store.close()
 
 
 def test_secret_is_scoped_outside_sqlite_and_removed_on_retarget_or_delete(

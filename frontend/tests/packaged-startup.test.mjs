@@ -304,13 +304,17 @@ test("installed QueryFlow boot, IPC and first screen", {
         const absent = await invoke('get_connection_credential_state', {
           id: crypto.randomUUID(),
         }).catch(error => error.code);
+        const probe = await invoke('get_connection_probe', {
+          id: crypto.randomUUID(),
+        }).catch(error => error.code);
         const consent = await invoke('start_discovery', {
           selection: { consent: false, mode: 'quick', methods: [] },
         }).catch(error => error.code);
-        return [Array.isArray(profiles), absent, consent];
+        return [Array.isArray(profiles), absent, probe, consent];
       })()`);
       assert.deepEqual(observed, [
         true,
+        "profile_not_found",
         "profile_not_found",
         "discovery_consent_required",
       ]);
