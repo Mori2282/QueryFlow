@@ -3,8 +3,8 @@ use tauri::{State, ipc::InvokeBody, ipc::Request};
 use uuid::Uuid;
 
 use super::contracts::{
-    ConnectionFileChoice, ConnectionProfile, CredentialInput, CredentialState, ProfileDeletion,
-    ProfileInput, ProfileUpdate, ProfileVersion,
+    ConnectionFileChoice, ConnectionProfile, CredentialInput, CredentialState, ProbeSnapshot,
+    ProfileDeletion, ProfileInput, ProfileUpdate, ProfileVersion,
 };
 use super::{BackendClient, BackendSession, ErrorResponse, local_error};
 
@@ -35,6 +35,13 @@ impl BackendClient {
     pub(super) fn list_profiles(&self) -> Result<Vec<ConnectionProfile>, ErrorResponse> {
         self.send_limited(self.http.get(format!("{}{ROUTE}", self.origin)), LIST_LIMIT)
     }
+
+    pub(super) fn connection_probe(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<ProbeSnapshot>, ErrorResponse> {
+        self.send(self.http.get(format!("{}{ROUTE}/{id}/probe", self.origin)))
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -48,6 +55,61 @@ struct Change<T> {
 struct ProfileChange<T> {
     id: String,
     value: T,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CancelProbe {
+    id: String,
+    probe_id: String,
+}
+
+#[tauri::command]
+pub(crate) async fn start_connection_probe(
+    backend: State<'_, BackendSession>,
+    request: Request<'_>,
+) -> Result<ProbeSnapshot, ErrorResponse> {
+    let change: ProfileChange<ProfileVersion> = decode(request.body())?;
+    let id = profile_id(&change.id)?;
+    backend
+        .execute(move |client| {
+            client.send(
+                client
+                    .http
+                    .post(format!("{}{ROUTE}/{id}/probe", client.origin))
+                    .json(&change.value),
+            )
+        })
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn get_connection_probe(
+    backend: State<'_, BackendSession>,
+    id: String,
+) -> Result<Option<ProbeSnapshot>, ErrorResponse> {
+    let id = profile_id(&id)?;
+    backend
+        .execute(move |client| client.connection_probe(id))
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_connection_probe(
+    backend: State<'_, BackendSession>,
+    request: Request<'_>,
+) -> Result<ProbeSnapshot, ErrorResponse> {
+    let change: CancelProbe = decode(request.body())?;
+    let id = profile_id(&change.id)?;
+    let probe_id = profile_id(&change.probe_id)?;
+    backend
+        .execute(move |client| {
+            client.send(client.http.post(format!(
+                "{}{ROUTE}/{id}/probe/{probe_id}/cancel",
+                client.origin
+            )))
+        })
+        .await
 }
 
 #[tauri::command]

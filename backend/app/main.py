@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from app.api.health import router as health_router
 from app.connections.credentials import CredentialStore
 from app.connections.repository import ProfileRepository
 from app.connections.service import ConnectionManager
+from app.connectors.jobs import ProbeJobs
 from app.discovery.domain import ProviderRegistry
 from app.discovery.jobs import DiscoveryJobs
 from app.discovery.providers import platform_registry
@@ -68,6 +70,7 @@ def create_app(
     connections = ConnectionManager(
         ProfileRepository(store), credentials=credential_store
     )
+    probes = ProbeJobs(connections)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -79,7 +82,7 @@ def create_app(
             yield
         finally:
             try:
-                await discovery.close()
+                await asyncio.gather(discovery.close(), asyncio.to_thread(probes.close))
             finally:
                 connections.close()
                 store.close()
@@ -245,7 +248,7 @@ def create_app(
         return store.access(patch)
 
     api.include_router(discovery_router(discovery))
-    api.include_router(connection_router(connections))
+    api.include_router(connection_router(connections, probes))
     app.include_router(health_router)
     app.include_router(api)
     return app

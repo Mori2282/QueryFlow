@@ -200,6 +200,41 @@ export type ObjectKind =
   | "listener"
   | "file";
 
+export type ProbeCode =
+  | "ok"
+  | "cancelled"
+  | "timeout"
+  | "driver_missing"
+  | "password_required"
+  | "dns_failed"
+  | "server_unavailable"
+  | "auth_failed"
+  | "database_not_found"
+  | "permission_denied"
+  | "tls_error"
+  | "file_missing"
+  | "file_changed"
+  | "file_invalid"
+  | "file_unavailable"
+  | "file_reselect"
+  | "credential_store_unavailable"
+  | "incompatible"
+  | "internal_error";
+
+export interface ProbeResult {
+  code: ProbeCode;
+  elapsed_ms: number;
+}
+
+export interface ProbeSnapshot {
+  id: string;
+  profile_revision: number;
+  status: ProbeStatus;
+  result: ProbeResult | null;
+}
+
+export type ProbeStatus = "running" | "cancelling" | "finished" | "stale";
+
 export interface ProfileDeletion {
   id: string;
 }

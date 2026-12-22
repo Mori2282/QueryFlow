@@ -16,6 +16,9 @@ fn main() {
         "set_connection_credential",
         "clear_connection_credential",
         "select_connection_sqlite_file",
+        "start_connection_probe",
+        "get_connection_probe",
+        "cancel_connection_probe",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build QueryFlow Tauri metadata");

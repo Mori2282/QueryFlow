@@ -8,7 +8,7 @@
 | [2G.3](2G.3-postgres.md) | PostgreSQL |
 | [2G.4](2G.4-sqlserver.md) | Microsoft SQL Server |
 | [2G.5](2G.5-service.md) | Фоновые проверки и актуальность |
-| 2G.6 | FastAPI и Tauri IPC |
+| [2G.6](2G.6-ipc.md) | FastAPI и Tauri IPC |
 | 2G.7 | Data Sources |
 | 2G.8 | Интеграционные и регрессионные тесты |
 | 2G.9 | Нативная приёмка и документация |

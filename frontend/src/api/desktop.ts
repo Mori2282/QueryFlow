@@ -10,6 +10,7 @@ import type {
   ErrorDetail,
   ErrorResponse,
   FilePickKind,
+  ProbeSnapshot,
   ProfileDeletion,
   ProfileInput,
   ProfileUpdate,
@@ -124,6 +125,30 @@ export function clearConnectionCredential(
 
 export function selectConnectionSqliteFile(): Promise<ConnectionFileChoice | null> {
   return invoke<ConnectionFileChoice | null>("select_connection_sqlite_file");
+}
+
+export function startConnectionProbe(
+  id: string,
+  value: ProfileVersion,
+): Promise<ProbeSnapshot> {
+  return fromDesktop(() =>
+    invoke<ProbeSnapshot>("start_connection_probe", { id, value }),
+  );
+}
+
+export function getConnectionProbe(id: string): Promise<ProbeSnapshot | null> {
+  return fromDesktop(() =>
+    invoke<ProbeSnapshot | null>("get_connection_probe", { id }),
+  );
+}
+
+export function cancelConnectionProbe(
+  id: string,
+  probe_id: string,
+): Promise<ProbeSnapshot> {
+  return fromDesktop(() =>
+    invoke<ProbeSnapshot>("cancel_connection_probe", { id, probe_id }),
+  );
 }
 
 function isDetail(item: unknown): item is ErrorDetail {

@@ -374,6 +374,76 @@ pub(crate) enum ObjectKind {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ProbeCode {
+    #[serde(rename = "ok")]
+    Ok,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    #[serde(rename = "timeout")]
+    Timeout,
+    #[serde(rename = "driver_missing")]
+    DriverMissing,
+    #[serde(rename = "password_required")]
+    PasswordRequired,
+    #[serde(rename = "dns_failed")]
+    DnsFailed,
+    #[serde(rename = "server_unavailable")]
+    ServerUnavailable,
+    #[serde(rename = "auth_failed")]
+    AuthFailed,
+    #[serde(rename = "database_not_found")]
+    DatabaseNotFound,
+    #[serde(rename = "permission_denied")]
+    PermissionDenied,
+    #[serde(rename = "tls_error")]
+    TlsError,
+    #[serde(rename = "file_missing")]
+    FileMissing,
+    #[serde(rename = "file_changed")]
+    FileChanged,
+    #[serde(rename = "file_invalid")]
+    FileInvalid,
+    #[serde(rename = "file_unavailable")]
+    FileUnavailable,
+    #[serde(rename = "file_reselect")]
+    FileReselect,
+    #[serde(rename = "credential_store_unavailable")]
+    CredentialStoreUnavailable,
+    #[serde(rename = "incompatible")]
+    Incompatible,
+    #[serde(rename = "internal_error")]
+    InternalError,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProbeResult {
+    pub(crate) code: ProbeCode,
+    pub(crate) elapsed_ms: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProbeSnapshot {
+    pub(crate) id: String,
+    pub(crate) profile_revision: i64,
+    pub(crate) status: ProbeStatus,
+    pub(crate) result: Option<ProbeResult>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ProbeStatus {
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "cancelling")]
+    Cancelling,
+    #[serde(rename = "finished")]
+    Finished,
+    #[serde(rename = "stale")]
+    Stale,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProfileDeletion {
     pub(crate) id: String,

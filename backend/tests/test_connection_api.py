@@ -1,4 +1,8 @@
+import sqlite3
+import sys
+from contextlib import closing
 from pathlib import Path
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -85,6 +89,9 @@ def test_profiles_and_credential_lifecycle_over_real_routes(tmp_path: Path) -> N
         ("GET", "/bad/credential"),
         ("PUT", "/bad/credential"),
         ("DELETE", "/bad/credential"),
+        ("GET", "/bad/probe"),
+        ("POST", "/bad/probe"),
+        ("POST", "/bad/probe/bad/cancel"),
     ],
 )
 def test_every_profile_route_requires_authorization(
@@ -118,3 +125,48 @@ def test_invalid_profile_paths_and_secret_payloads_are_sanitized(
         assert invalid.status_code == 422
         assert invalid.json()["code"] == "profile_invalid_sqlite"
         assert "fixture-text" not in invalid.text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Native SQLite file probe")
+def test_authorized_probe_lifecycle_and_revision(tmp_path: Path) -> None:
+    source = tmp_path / "source.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE sample (id INTEGER)")
+    original = source.read_bytes()
+    with api(tmp_path / "app") as client:
+        picked = client.post(f"{PATH}/files", json={"path": str(source)})
+        assert picked.status_code == 201
+        configuration = {
+            "kind": "sqlite",
+            "name": "Fixture",
+            "timeout_seconds": 5,
+            "auth": "none",
+            "tls": "none",
+        }
+        response = client.post(
+            PATH,
+            json={"settings": configuration, "file_selection_id": picked.json()["id"]},
+        )
+        resource = f"{PATH}/{response.json()['id']}"
+        endpoint = f"{resource}/probe"
+        assert client.get(endpoint).json() is None
+        started = client.post(endpoint, json={"revision": 1})
+        assert started.status_code == 202
+        assert started.json()["profile_revision"] == 1
+        assert client.post(f"{endpoint}/{uuid4()}/cancel").status_code == 404
+        deadline = monotonic() + 6
+        while monotonic() < deadline:
+            response = client.get(endpoint)
+            if response.json()["status"] == "finished":
+                break
+            sleep(0.03)
+        assert response.json()["result"]["code"] == "ok"
+        assert "path" not in response.text and str(source) not in response.text
+        updated = client.put(
+            resource,
+            json={"settings": configuration | {"name": "Updated"}, "revision": 1},
+        )
+        assert updated.status_code == 200
+        assert client.get(endpoint).json()["status"] == "stale"
+        assert client.post(endpoint, json={"revision": 1}).status_code == 409
+    assert source.read_bytes() == original

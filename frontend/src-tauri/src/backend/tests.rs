@@ -94,6 +94,22 @@ fn profile_list_is_typed_and_uses_a_fixed_authenticated_route() {
 }
 
 #[test]
+fn connection_probe_reads_a_nullable_snapshot_from_a_fixed_route() {
+    let (port, worker) = server("200 OK", "null", Duration::ZERO);
+    let id = Uuid::new_v4();
+    let report = BackendClient::new(port, "test-token")
+        .unwrap()
+        .connection_probe(id)
+        .unwrap();
+    assert!(report.is_none());
+    let request = worker.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with(&format!(
+        "get /api/v1/connection-profiles/{id}/probe http/1.1"
+    )));
+    assert!(request.contains("authorization: bearer test-token"));
+}
+
+#[test]
 fn rejected_credential_payload_and_profile_id_do_not_echo_input() {
     let invalid = tauri::ipc::InvokeBody::Json(serde_json::json!({
         "revision": 1, "password": "discard-input", "storage": "discard-input",

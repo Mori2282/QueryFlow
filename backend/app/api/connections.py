@@ -20,10 +20,23 @@ from app.connections.service import (
     FileSelectionRequired,
     InvalidSqliteFile,
 )
+from app.connectors.jobs import ProbeBusy, ProbeJobs, ProbeNotFound, ProbeSnapshot
 
 CONNECTION_ROUTE = "/connection-profiles"
 
 CONNECTION_ERRORS: dict[type[Exception], tuple[int, str, str, bool]] = {
+    ProbeBusy: (
+        409,
+        "connection_probe_busy",
+        "Another connection check is running.",
+        True,
+    ),
+    ProbeNotFound: (
+        404,
+        "connection_probe_not_found",
+        "Connection check was not found.",
+        False,
+    ),
     ProfileNotFound: (
         404,
         "profile_not_found",
@@ -81,7 +94,7 @@ class ProfileDeletion(BaseModel):
     id: UUID
 
 
-def connection_router(manager: ConnectionManager) -> APIRouter:
+def connection_router(manager: ConnectionManager, probes: ProbeJobs) -> APIRouter:
     router = APIRouter(
         prefix=CONNECTION_ROUTE,
         responses={
@@ -125,5 +138,17 @@ def connection_router(manager: ConnectionManager) -> APIRouter:
     @router.delete("/{id}/credential")
     def clear_credential(id: UUID, value: ProfileVersion) -> CredentialState:
         return manager.clear_credential(id, value.revision)
+
+    @router.post("/{id}/probe", status_code=202)
+    def start_probe(id: UUID, value: ProfileVersion) -> ProbeSnapshot:
+        return probes.start(id, value.revision)
+
+    @router.get("/{id}/probe")
+    def get_probe(id: UUID) -> ProbeSnapshot | None:
+        return probes.current(id)
+
+    @router.post("/{id}/probe/{probe_id}/cancel")
+    def cancel_probe(id: UUID, probe_id: UUID) -> ProbeSnapshot:
+        return probes.cancel(id, probe_id)
 
     return router

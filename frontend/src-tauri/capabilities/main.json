@@ -16,6 +16,9 @@
     "allow-get-connection-credential-state",
     "allow-set-connection-credential",
     "allow-clear-connection-credential",
-    "allow-select-connection-sqlite-file"
+    "allow-select-connection-sqlite-file",
+    "allow-start-connection-probe",
+    "allow-get-connection-probe",
+    "allow-cancel-connection-probe"
   ]
 }
