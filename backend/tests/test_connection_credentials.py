@@ -30,6 +30,11 @@ class Vault:
             raise CredentialUnavailable
         return id in self.stored
 
+    def read(self, id: UUID) -> SecretStr | None:
+        if not self.available:
+            raise CredentialUnavailable
+        return self.stored.get(id)
+
     def save(self, id: UUID, password: SecretStr) -> None:
         if not self.available:
             raise CredentialUnavailable
@@ -160,6 +165,7 @@ def test_windows_vault_round_trip_uses_a_disposable_target() -> None:
     try:
         vault.save(id, SecretStr(SYNTHETIC))
         assert WindowsCredentialStore().contains(id)
+        assert WindowsCredentialStore().read(id) == SecretStr(SYNTHETIC)
         vault.save(id, SecretStr("replacement"))
         assert vault.contains(id)
     finally:

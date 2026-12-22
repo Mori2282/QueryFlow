@@ -1,5 +1,7 @@
 import ctypes as c
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ctypes import wintypes as w
 from enum import StrEnum
 from typing import Protocol
@@ -63,6 +65,8 @@ class CredentialState(BaseModel):
 class CredentialStore(Protocol):
     def contains(self, id: UUID) -> bool: ...
 
+    def read(self, id: UUID) -> SecretStr | None: ...
+
     def save(self, id: UUID, password: SecretStr) -> None: ...
 
     def delete(self, id: UUID) -> None: ...
@@ -99,7 +103,8 @@ class WindowsCredentialStore:
         except OSError:
             raise CredentialUnavailable from None
 
-    def contains(self, id: UUID) -> bool:
+    @contextmanager
+    def _entry(self, id: UUID) -> Iterator[_Credential | None]:
         library = self._library()
         read = library.CredReadW
         read.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.POINTER(c.POINTER(_Credential))]
@@ -110,12 +115,30 @@ class WindowsCredentialStore:
         result = c.POINTER(_Credential)()
         if read(self._target(id), GENERIC, 0, c.byref(result)):
             try:
-                return int(result.contents.blob_size) > 0
+                yield result.contents
             finally:
+                if result.contents.blob_size:
+                    c.memset(result.contents.blob, 0, result.contents.blob_size)
                 free(result)
-        if c.get_last_error() == NOT_FOUND:
-            return False
-        raise CredentialUnavailable
+        elif c.get_last_error() == NOT_FOUND:
+            yield None
+        else:
+            raise CredentialUnavailable
+
+    def contains(self, id: UUID) -> bool:
+        with self._entry(id) as entry:
+            return entry is not None and int(entry.blob_size) > 0
+
+    def read(self, id: UUID) -> SecretStr | None:
+        with self._entry(id) as entry:
+            if entry is None or not entry.blob_size:
+                return None
+            try:
+                return SecretStr(
+                    c.string_at(entry.blob, entry.blob_size).decode("utf-8")
+                )
+            except UnicodeError:
+                raise CredentialUnavailable from None
 
     def save(self, id: UUID, password: SecretStr) -> None:
         write = self._library().CredWriteW

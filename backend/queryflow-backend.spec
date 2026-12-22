@@ -1,4 +1,5 @@
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_delvewheel_libs_directory
 
 root = Path(SPECPATH)
 migrations = root / "app" / "migrations"
@@ -7,13 +8,16 @@ data += [
     (str(file), "app/migrations/versions")
     for file in sorted((migrations / "versions").glob("*.py"))
 ]
+pg_data, pg_binaries = collect_delvewheel_libs_directory("psycopg_binary")
 
 analysis = Analysis(
     [str(root / "app" / "sidecar.py")],
     pathex=[str(root)],
-    datas=data,
+    datas=data + pg_data,
+    binaries=pg_binaries,
     hiddenimports=[
         "sqlalchemy.dialects.sqlite.pysqlite",
+        "psycopg_binary",
         "uvicorn.lifespan.on",
         "uvicorn.loops.asyncio",
         "uvicorn.protocols.http.h11_impl",

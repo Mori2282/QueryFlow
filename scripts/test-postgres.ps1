@@ -1,0 +1,80 @@
+param(
+    [string]$PostgresBin = 'C:/Program Files/PostgreSQL/17/bin',
+    [string]$OpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe'
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$python = Join-Path $root 'backend/.venv/Scripts/python.exe'
+$initdb = Join-Path $PostgresBin 'initdb.exe'
+$pgctl = Join-Path $PostgresBin 'pg_ctl.exe'
+$psql = Join-Path $PostgresBin 'psql.exe'
+foreach ($program in $python, $initdb, $pgctl, $psql, $OpenSsl) {
+    if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "Required test tool unavailable: $program" }
+}
+
+function Invoke-Checked([string]$Program, [string[]]$Arguments) {
+    & $Program @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$(Split-Path -Leaf $Program) exited with $LASTEXITCODE" }
+}
+
+$fixture = New-Item -ItemType Directory -Force -Path (Join-Path $root ('dist/test-postgres-' + [guid]::NewGuid().ToString('N')))
+$data = Join-Path $fixture.FullName 'data'
+$passwordFile = Join-Path $fixture.FullName 'fixture-password.txt'
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$listener.Start()
+try { $port = $listener.LocalEndpoint.Port }
+finally { $listener.Stop() }
+[IO.File]::WriteAllText($passwordFile, 'fixture-owner' + [Environment]::NewLine)
+Invoke-Checked $initdb @('-D', $data, '-U', 'qf_owner', '--auth=scram-sha-256', '--encoding=UTF8', '--no-locale', "--pwfile=$passwordFile")
+
+$config = Join-Path $fixture.FullName 'fixture-tls.cnf'
+@'
+[req]
+distinguished_name = fixture
+x509_extensions = tls
+prompt = no
+[fixture]
+CN = localhost
+[tls]
+subjectAltName = DNS:localhost
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,digitalSignature,keyEncipherment,keyCertSign
+extendedKeyUsage = serverAuth
+'@ | Set-Content -LiteralPath $config -Encoding ascii
+$certificate = Join-Path $data 'server.crt'
+Invoke-Checked $OpenSsl @('req', '-config', $config, '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-keyout', (Join-Path $data 'server.key'), '-out', $certificate)
+Add-Content -LiteralPath (Join-Path $data 'postgresql.conf') -Value @"
+listen_addresses = '127.0.0.1'
+port = $port
+ssl = on
+"@
+'hostssl all all 127.0.0.1/32 scram-sha-256' | Set-Content -LiteralPath (Join-Path $data 'pg_hba.conf') -Encoding ascii
+
+$envNames = @('PGPASSWORD','PGSSLMODE','PGSSLROOTCERT','QUERYFLOW_TEST_POSTGRES_PORT')
+$previous = @{}
+foreach ($name in $envNames) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+
+$started = $false
+try {
+    Invoke-Checked $pgctl @('-D', $data, '-l', (Join-Path $fixture.FullName 'postgres.log'), '-w', 'start')
+    $started = $true
+    $env:PGPASSWORD = 'fixture-owner'
+    $env:PGSSLMODE = 'verify-full'
+    $env:PGSSLROOTCERT = $certificate
+    $params = @('-X', '-v', 'ON_ERROR_STOP=1', '-h', 'localhost', '-p', "$port", '-U', 'qf_owner', '-d', 'postgres')
+    Invoke-Checked $psql ($params + @(
+        '-c', "CREATE ROLE qf_reader LOGIN PASSWORD 'fixture-reader'",
+        '-c', 'CREATE DATABASE qf_fixture',
+        '-c', 'CREATE DATABASE qf_denied',
+        '-c', 'REVOKE CONNECT ON DATABASE qf_denied FROM PUBLIC'
+    ))
+    $env:QUERYFLOW_TEST_POSTGRES_PORT = "$port"
+    Push-Location (Join-Path $root 'backend')
+    try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py') }
+    finally { Pop-Location }
+} finally {
+    foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
+    if ($started) { Invoke-Checked $pgctl @('-D', $data, '-w', '-m', 'fast', 'stop') }
+}
