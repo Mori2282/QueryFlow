@@ -67,6 +67,8 @@ class CredentialStore(Protocol):
 
     def read(self, id: UUID) -> SecretStr | None: ...
 
+    def version(self, id: UUID) -> int | None: ...
+
     def save(self, id: UUID, password: SecretStr) -> None: ...
 
     def delete(self, id: UUID) -> None: ...
@@ -139,6 +141,13 @@ class WindowsCredentialStore:
                 )
             except UnicodeError:
                 raise CredentialUnavailable from None
+
+    def version(self, id: UUID) -> int | None:
+        with self._entry(id) as entry:
+            if entry is None:
+                return None
+            timestamp = entry.last_written
+            return (int(timestamp.dwHighDateTime) << 32) | int(timestamp.dwLowDateTime)
 
     def save(self, id: UUID, password: SecretStr) -> None:
         write = self._library().CredWriteW

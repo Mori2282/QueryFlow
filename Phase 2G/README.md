@@ -7,7 +7,7 @@
 | [2G.2](2G.2-sqlite.md) | SQLite с проверкой выбранного файла |
 | [2G.3](2G.3-postgres.md) | PostgreSQL |
 | [2G.4](2G.4-sqlserver.md) | Microsoft SQL Server |
-| 2G.5 | Фоновые проверки и актуальность |
+| [2G.5](2G.5-service.md) | Фоновые проверки и актуальность |
 | 2G.6 | FastAPI и Tauri IPC |
 | 2G.7 | Data Sources |
 | 2G.8 | Интеграционные и регрессионные тесты |

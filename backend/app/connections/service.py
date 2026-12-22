@@ -56,6 +56,17 @@ class FileGrant:
     expires: float
 
 
+type ProbeVersion = tuple[int, int, int | None]
+
+
+@dataclass(frozen=True)
+class ProbeAccess:
+    record: StoredProfile
+    version: ProbeVersion
+    password: SecretStr | None = field(repr=False)
+    credential_unavailable: bool
+
+
 def verify_sqlite(path: Path) -> tuple[Path, str]:
     if (
         sys.platform != "win32"
@@ -88,6 +99,7 @@ class ConnectionManager:
             credentials if credentials is not None else WindowsCredentialStore()
         )
         self._session: dict[UUID, SecretStr] = {}
+        self._credential_versions: dict[UUID, int] = {}
 
     def select_file(self, path: Path) -> ConnectionFileChoice:
         verified, identity = self._verify_file(path)
@@ -153,6 +165,39 @@ class ConnectionManager:
         with self._lock:
             self._forget(self._current(id, revision))
             self.repository.delete(id, revision)
+            self._credential_versions.pop(id, None)
+
+    def _probe_version(self, current: StoredProfile) -> ProbeVersion:
+        id = current.profile.id
+        external = None
+        if current.credential_managed and id not in self._session:
+            try:
+                external = self._credentials.version(id)
+            except CredentialUnavailable:
+                external = -1
+        return current.profile.revision, self._credential_versions.get(id, 0), external
+
+    def probe_version(self, id: UUID) -> ProbeVersion:
+        with self._lock:
+            return self._probe_version(self.repository.get(id))
+
+    def prepare_probe(self, id: UUID, revision: int) -> ProbeAccess:
+        with self._lock:
+            current = self._current(id, revision)
+            version = self._probe_version(current)
+            password = None
+            unavailable = version[2] == -1
+            if (
+                current.profile.settings.auth is Authentication.PASSWORD
+                and not unavailable
+            ):
+                password = self._session.get(id)
+                if password is None and current.credential_managed:
+                    try:
+                        password = self._credentials.read(id)
+                    except CredentialUnavailable:
+                        unavailable = True
+            return ProbeAccess(current, version, password, unavailable)
 
     def credential_state(self, id: UUID) -> CredentialState:
         with self._lock:
@@ -175,6 +220,7 @@ class ConnectionManager:
             current = self._current(id, value.revision)
             if current.profile.settings.auth is not Authentication.PASSWORD:
                 raise CredentialNotRequired
+            self._advance_credential(id)
             if value.storage is CredentialStorage.SESSION:
                 self._session[id] = value.password
                 return CredentialState(status=CredentialStatus.SESSION)
@@ -186,10 +232,14 @@ class ConnectionManager:
 
     def _forget(self, current: StoredProfile) -> None:
         id = current.profile.id
+        self._advance_credential(id)
         if current.credential_managed:
             self._credentials.delete(id)
             self.repository.mark_credential(id, current.profile.revision, False)
         self._session.pop(id, None)
+
+    def _advance_credential(self, id: UUID) -> None:
+        self._credential_versions[id] = self._credential_versions.get(id, 0) + 1
 
     def clear_credential(self, id: UUID, revision: int) -> CredentialState:
         with self._lock:
@@ -201,3 +251,4 @@ class ConnectionManager:
         with self._lock:
             self._session.clear()
             self._files.clear()
+            self._credential_versions.clear()

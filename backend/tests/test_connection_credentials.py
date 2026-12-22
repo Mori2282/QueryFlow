@@ -35,6 +35,9 @@ class Vault:
             raise CredentialUnavailable
         return self.stored.get(id)
 
+    def version(self, id: UUID) -> int | None:
+        return 1 if self.contains(id) else None
+
     def save(self, id: UUID, password: SecretStr) -> None:
         if not self.available:
             raise CredentialUnavailable
