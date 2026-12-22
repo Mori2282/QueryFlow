@@ -489,6 +489,10 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
           await waitFor(
             "document.querySelector('.connection-credentials input[type=password]')",
           );
+          await click(".manual-connection [data-action=test-connection]");
+          await waitFor(
+            "document.querySelector('.manual-connection .connection-probe-status').textContent === 'Password required'",
+          );
           await setSelect(".connection-credentials select", "session");
           await setInput(
             ".connection-credentials input[type=password]",
@@ -497,6 +501,9 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
           await click(".connection-credentials [type=submit]");
           await waitFor(
             "document.querySelector('.connection-credentials [role=status]')?.textContent === 'Available in this session'",
+          );
+          await waitFor(
+            "document.querySelector('.manual-connection .connection-probe-status').textContent === 'Test is out of date'",
           );
           assert.equal(
             await evaluate(
@@ -508,21 +515,22 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
           await waitFor(
             "document.querySelector('.connection-credentials [role=status]')?.textContent === 'No password saved'",
           );
-          await setInput('[name="manual-name"]', "Inventory warehouse");
+          const updatedName = `Inventory warehouse ${Date.now()}`;
+          await setInput('[name="manual-name"]', updatedName);
           await click(".manual-form [type=submit]");
           await waitFor(
-            "document.querySelector('.connection-profile-list')?.textContent.includes('Inventory warehouse')",
+            `document.querySelector('.connection-profile-list')?.textContent.includes(${JSON.stringify(updatedName)})`,
           );
           await press("Escape", 27);
-          await waitFor("!document.querySelector('.manual-connection[open]')");
+          await waitFor("!document.querySelector('.manual-connection')");
           await click(
-            '.connection-profile-list button[aria-label$="Inventory warehouse"]',
+            `.connection-profile-list button[aria-label$="${updatedName}"]`,
           );
           await waitFor("document.querySelector('.manual-connection[open]')");
           await click(".manual-form button.button--quiet");
           await click("[data-action=confirm-profile-delete]");
           await waitFor(
-            "!document.querySelector('.connection-profile-list')?.textContent.includes('Inventory warehouse')",
+            `!document.querySelector('.connection-profile-list')?.textContent.includes(${JSON.stringify(updatedName)})`,
           );
         },
       );

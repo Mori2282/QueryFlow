@@ -11,6 +11,9 @@ export const connectionNames: Record<ConnectionKind, string> = {
 const en = {
   title: "Connection profiles",
   empty: "Save a profile manually or use a discovery result.",
+  find: "Find a profile",
+  allKinds: "All sources",
+  noMatches: "No profiles match the filters.",
   offline: "Connection profiles require the local QueryFlow service.",
   add: "Create profile",
   edit: "Edit profile",
@@ -80,6 +83,9 @@ const en = {
 const ru: typeof en = {
   title: "Профили подключений",
   empty: "Сохраните профиль вручную или используйте результат обнаружения.",
+  find: "Найти профиль",
+  allKinds: "Все источники",
+  noMatches: "Нет профилей по этим фильтрам.",
   offline: "Для работы с профилями нужен локальный сервис QueryFlow.",
   add: "Создать профиль",
   edit: "Изменить профиль",

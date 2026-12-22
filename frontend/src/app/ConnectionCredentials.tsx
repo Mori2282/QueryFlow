@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { ConnectionProfile, CredentialStorage } from "../api/contracts";
 import {
@@ -22,6 +22,7 @@ export function ConnectionCredentials({
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string>();
   const { id, revision } = profile;
+  const client = useQueryClient();
   const state = useQuery({
     queryKey: ["desktop", "profile-credential", id, revision],
     queryFn: () => getConnectionCredentialState(id),
@@ -47,6 +48,9 @@ export function ConnectionCredentials({
       setIssue(connectionError(text, error));
     } finally {
       await state.refetch();
+      void client.invalidateQueries({
+        queryKey: ["desktop", "connection-probe", id],
+      });
       setBusy(false);
     }
   }

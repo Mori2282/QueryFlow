@@ -90,7 +90,13 @@ function Result({
           {compatible != null && (
             <p>{compatible ? text.driverReady : text.driverOther}</p>
           )}
-          {file && verified && <p>{text.plannedConnection}</p>}
+          {file && verified && (
+            <p>
+              {source.source_type === "sqlite"
+                ? text.probeCapability
+                : text.plannedConnection}
+            </p>
+          )}
           {file && verified && !selected && (
             <Button onClick={() => onSelect(source)}>
               {text.selectCandidate}

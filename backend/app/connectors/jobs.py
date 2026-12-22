@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from app.connections.domain import Authentication
 from app.connections.repository import MAX_PROFILES, ProfileNotFound
 from app.connections.service import ConnectionManager, ProbeVersion
 from app.connectors.domain import ProbeCode, ProbeInput, ProbeResult
@@ -72,6 +73,11 @@ class ProbeJobs:
                 job.result = ProbeResult(
                     code=ProbeCode.CREDENTIAL_STORE_UNAVAILABLE, elapsed_ms=0
                 )
+            elif (
+                access.record.profile.settings.auth is Authentication.PASSWORD
+                and access.password is None
+            ):
+                job.result = ProbeResult(code=ProbeCode.PASSWORD_REQUIRED, elapsed_ms=0)
             else:
                 record = access.record
                 target = ProbeInput(

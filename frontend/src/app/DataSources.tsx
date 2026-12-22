@@ -95,9 +95,9 @@ const catalog = [
 const groups = ["all", "database", "files"] as const;
 type Source = (typeof catalog)[number];
 const capabilities = {
-  postgres: ["detectedCapability", "draftCapability"],
-  mssql: ["detectedCapability", "draftCapability"],
-  sqlite: ["fileCapability", "draftCapability"],
+  postgres: ["detectedCapability", "probeCapability"],
+  mssql: ["detectedCapability", "odbcProbe"],
+  sqlite: ["fileCapability", "probeCapability"],
   "1c": ["detectedCapability"],
   mysql: [],
   files: ["fileCapability"],
@@ -165,6 +165,7 @@ export function DataSources({
       </header>
       <ConnectionProfiles
         text={profileText}
+        locale={locale}
         profiles={profiles.data ?? []}
         pending={runtime === "connecting" || (ready && profiles.isPending)}
         issue={
@@ -190,9 +191,12 @@ export function DataSources({
       />
       {editor && (
         <ConnectionEditor
+          key={editor.profile?.id ?? editor.source?.id ?? "manual"}
           locale={locale}
           {...editor}
-          onClose={() => setEditor(undefined)}
+          onClose={() =>
+            setEditor((current) => (current === editor ? undefined : current))
+          }
           onChanged={() => {
             void profiles.refetch();
           }}
@@ -330,7 +334,11 @@ function SourceDialog({
         <div className="source-dialog-meta">
           <code>{source.protocol}</code>
           <span className="source-state">
-            {discoveryLabels[locale].plannedConnection}
+            {source.id === "mssql"
+              ? discoveryLabels[locale].odbcProbe
+              : source.id === "postgres" || source.id === "sqlite"
+                ? discoveryLabels[locale].probeCapability
+                : discoveryLabels[locale].plannedConnection}
           </span>
         </div>
         <div>

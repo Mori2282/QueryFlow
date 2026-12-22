@@ -1,5 +1,4 @@
 import asyncio
-import multiprocessing
 import os
 import socket
 import sys
@@ -10,6 +9,7 @@ from typing import Annotated, BinaryIO, Literal
 import uvicorn
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from app.connectors.worker import WORKER_FLAG, worker_main
 from app.main import create_app
 
 MAX_FRAME = 2048
@@ -102,5 +102,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    multiprocessing.freeze_support()
+    if sys.argv[1:] == [WORKER_FLAG]:
+        raise SystemExit(worker_main())
     raise SystemExit(main())

@@ -422,8 +422,59 @@ details[open] > .discovery-result-row > svg {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-3);
   padding: var(--space-2);
+}
+.connection-profile-list > li > .source-glyph {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+.connection-profile-list > li > .discovery-result-name {
+  grid-column: 2;
+  grid-row: 1;
+}
+.connection-profile-filters,
+.connection-probe {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.connection-probe-status[data-tone] {
+  color: var(--probe-status);
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.connection-probe-status[data-tone="ok"] {
+  --probe-status: var(--ok);
+}
+.connection-probe-status[data-tone="warn"] {
+  --probe-status: var(--warn);
+}
+.connection-probe-status[data-tone="error"] {
+  --probe-status: var(--danger);
+}
+.connection-probe > .error-state {
+  flex-basis: 100%;
+}
+.connection-profile-list .connection-probe {
+  display: contents;
+}
+.connection-profile-list .connection-probe-status {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+}
+.connection-profile-list :where(.connection-probe) > .button {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+.connection-profile-list > li > .button {
+  grid-column: 4;
+  grid-row: 1 / 3;
+}
+.connection-profile-list .connection-probe > .error-state {
+  grid-column: 2 / -1;
 }
 .connection-credentials {
   display: grid;
@@ -472,6 +523,20 @@ details[open] > .discovery-result-row > svg {
     grid-template-columns: 1fr;
   }
 }
+@container (max-width: 690px) {
+  .connection-profile-list > li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .connection-profile-list :where(.connection-probe) > .button {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: start;
+  }
+  .connection-profile-list > li > .button {
+    grid-column: 3;
+    grid-row: 3;
+  }
+}
 @container (max-width: 490px) {
   .integration-catalog .source-grid {
     grid-template-columns: 1fr;
@@ -490,8 +555,9 @@ details[open] > .discovery-result-row > svg {
   .connection-profile-list > li {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .connection-profile-list > li :is(.source-state, .button) {
+  .connection-profile-list > li > .button {
     grid-column: 2;
+    grid-row: 4;
     justify-self: start;
   }
 }

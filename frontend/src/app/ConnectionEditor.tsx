@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ConnectionFileChoice,
@@ -16,6 +17,7 @@ import {
 import { Icon } from "../components/Icon";
 import { Button, ErrorState, IconButton, Select } from "../components/ui";
 import { ConnectionCredentials } from "./ConnectionCredentials";
+import { ConnectionProbe } from "./ConnectionProbe";
 import {
   connectionError,
   connectionKinds,
@@ -139,6 +141,7 @@ export function ConnectionEditor({
   onChanged: () => void;
 }) {
   const text = connectionLabels[locale];
+  const client = useQueryClient();
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [fields, setFields] = useState(() => prepareFields(profile, source));
@@ -205,6 +208,9 @@ export function ConnectionEditor({
       setChoice(null);
       setDirty(false);
       setDone(true);
+      void client.invalidateQueries({
+        queryKey: ["desktop", "connection-probe", result.id],
+      });
       onChanged();
       if (fields.auth !== "password" || sqlite) {
         dialog.current?.close();
@@ -222,6 +228,9 @@ export function ConnectionEditor({
     setIssue(undefined);
     try {
       await deleteConnectionProfile(saved.id, { revision: saved.revision });
+      client.removeQueries({
+        queryKey: ["desktop", "connection-probe", saved.id],
+      });
       onChanged();
       dialog.current?.close();
     } catch (error) {
@@ -488,6 +497,14 @@ export function ConnectionEditor({
             key={saved.revision}
             profile={saved}
             text={text}
+          />
+        )}
+        {saved && !dirty && !confirm && (
+          <ConnectionProbe
+            profile={saved}
+            locale={locale}
+            ready={!busy}
+            observe
           />
         )}
       </div>
