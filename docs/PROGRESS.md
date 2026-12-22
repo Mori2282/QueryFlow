@@ -1,5 +1,9 @@
 # Прогресс QueryFlow
 
+## Phase 3 — Secure Data Foundation
+
+В 3.0 проверены исходный `main`, базовые регрессии Discovery и коннекторов, границы интроспекции и будущей политики SQL. На исходной версии прошли 141 тест Python, 4 теста Discovery и production frontend. [Аудит](../Phase%203/3.0-audit.md) · [ADR 0012](decisions/0012-schema-catalog.md)
+
 ## Phase 2G — Database Connectors
 
 В 2G.0 проверены исходные контракты, Windows-зависимости и границы доступа. Исходные 110 тестов Python прошли. [Контрольные точки](../Phase%202G/README.md) · [ADR 0011](decisions/0011-connection-probes.md)
