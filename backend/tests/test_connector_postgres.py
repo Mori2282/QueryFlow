@@ -128,3 +128,12 @@ def test_introspection_respects_postgres_select_and_schema_permissions() -> None
         run_introspection(target, "restricted", Event()).code
         is ProbeCode.PERMISSION_DENIED
     )
+
+    # 3.4R characterization only. Replace with explicit eligibility checks
+    # once the catalog distinguishes partitioned parents from plain tables.
+    shapes = run_introspection(target, "audit_shapes", Event())
+    assert shapes.code is ProbeCode.OK
+    assert shapes.metadata is not None and not shapes.metadata.partial
+    tables = {row.name: row for row in shapes.metadata.relations}
+    assert set(tables) == {"plain", "grouped", "segment"}
+    assert tables["plain"] == tables["grouped"].model_copy(update={"name": "plain"})

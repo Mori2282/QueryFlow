@@ -24,6 +24,7 @@ from app.connectors.metadata import (
     SchemaMetadata,
 )
 from app.connectors.postgres import PostgresConnector
+from app.connectors.sqlite import SqliteConnector
 from app.sql_guard.contracts import BlockReason, ValidationStatus
 from app.sql_guard.service import SqlGuard
 
@@ -419,3 +420,86 @@ def test_canonical_query_on_postgres_tls_fixture() -> None:
             assert state.fetchone() == ("on",)
         with closing(connection.execute(decision.canonical_sql)) as rows:
             assert rows.fetchone() == (0,)
+
+
+@pytest.mark.parametrize("kind", list(ConnectionKind))
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT o.* FROM orders AS o",
+        "SELECT COUNT(*) FROM blocked",
+        "SELECT id FROM orders UNION ALL SELECT private FROM orders",
+        "SELECT id FROM orders WHERE ABS(private) > 0",
+        "SELECT SUM(amount) OVER (PARTITION BY private) FROM orders",
+        "SELECT o.id FROM orders o LEFT JOIN items i ON o.private = i.id",
+        "SELECT id FROM orders GROUP BY id HAVING MAX(private) > 1",
+        "SELECT id FROM orders ORDER BY ABS(private)",
+        "SELECT q.id FROM (SELECT id, private FROM orders) AS q",
+        "WITH q AS (SELECT id FROM q) SELECT id FROM q",
+        "WITH a AS (SELECT id FROM b), b AS (SELECT id FROM orders) SELECT id FROM a",
+        "SELECT id FROM orders AS o JOIN items AS i ON o.id = i.order_id",
+        "SELECT id FROM orders WHERE id IN (SELECT id FROM blocked)",
+        "SELECT unknown_metric(amount) FROM orders",
+        "SELECT id FROM orders; SELECT amount FROM orders",
+    ],
+)
+def test_audit_denial_matrix(kind: ConnectionKind, query: str) -> None:
+    fixture = FixtureCatalog(kind)
+    decision = SqlGuard(fixture).validate(fixture.source, query)
+    assert decision.result.status is ValidationStatus.BLOCKED
+    assert decision.result.reasons
+    assert not decision.result.used_objects
+    assert decision.result.query_version is None
+    assert decision.canonical_sql is None
+
+
+@pytest.mark.parametrize("kind", list(ConnectionKind))
+def test_audit_exact_dependencies(kind: ConnectionKind) -> None:
+    fixture = FixtureCatalog(kind)
+    decision = SqlGuard(fixture).validate(
+        fixture.source,
+        "WITH q AS (SELECT id, amount FROM orders) "
+        "SELECT q.id, SUM(q.amount) AS total FROM q "
+        "JOIN items i ON q.id = i.order_id GROUP BY q.id ORDER BY total",
+    )
+    assert decision.result.status is ValidationStatus.APPROVED
+    assert [
+        (obj.schema_name, obj.relation, obj.columns)
+        for obj in decision.result.used_objects
+    ] == [
+        (fixture.schema, "items", ("order_id",)),
+        (fixture.schema, "orders", ("amount", "id")),
+    ]
+
+
+@pytest.mark.parametrize("revision", ["profile_revision", "version"])
+def test_audit_changed_snapshot(revision: str) -> None:
+    fixture = FixtureCatalog()
+    snapshot = fixture.state.snapshot
+    assert snapshot is not None
+    changed = snapshot.model_copy(
+        update={revision: 4 if revision == "profile_revision" else uuid4()}
+    )
+    states = iter(
+        [fixture.state, fixture.state.model_copy(update={"snapshot": changed})]
+    )
+
+    class Reader:
+        def read(self, source: UUID) -> CatalogState:
+            assert source == fixture.source
+            return next(states)
+
+    decision = SqlGuard(Reader()).validate(fixture.source, "SELECT id FROM orders")
+    assert decision.result.reasons == (BlockReason.CATALOG_CHANGED,)
+    assert decision.canonical_sql is None
+
+
+def test_audit_sqlite_column_metadata_characterization() -> None:
+    # 3.4R observation, not an authorization requirement. No data is inserted.
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE plain (id INTEGER, n INTEGER)")
+        db.execute("CREATE TABLE derived (id INTEGER, n INTEGER AS (1) VIRTUAL)")
+        plain, truncated = SqliteConnector._describe(db, "plain", "table", False)
+        derived, partial = SqliteConnector._describe(db, "derived", "table", False)
+        assert not truncated and not partial
+        assert plain.columns == derived.columns
