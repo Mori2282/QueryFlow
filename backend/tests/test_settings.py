@@ -71,7 +71,7 @@ def test_settings_partial_update_persists_across_restarts(tmp_path: Path) -> Non
     with closing(sqlite3.connect(tmp_path / "queryflow.sqlite3")) as connection:
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchall() == [("0005_connection_profiles",)]
+        ).fetchall() == [("0006_sqlite_file_identity",)]
         assert connection.execute(
             "SELECT theme, locale, onboarding_completed FROM app_settings"
         ).fetchall() == [("dark", "en", 1)]
@@ -191,7 +191,7 @@ def test_failed_upgrade_rolls_back_ddl_and_preserves_backup(
         with closing(sqlite3.connect(path)) as connection:
             assert connection.execute(
                 "SELECT version_num FROM alembic_version"
-            ).fetchone() == ("0005_connection_profiles",)
+            ).fetchone() == ("0006_sqlite_file_identity",)
             assert (
                 connection.execute(
                     "SELECT name FROM sqlite_schema WHERE name = 'partial'"

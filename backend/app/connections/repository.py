@@ -30,6 +30,7 @@ profiles = Table(
     Column("revision", Integer, nullable=False),
     Column("configuration", Text, nullable=False),
     Column("file_path", Text),
+    Column("file_identity", Text),
     Column("credential_managed", Boolean, nullable=False),
 )
 
@@ -50,6 +51,7 @@ class ProfileLimit(Exception):
 class StoredProfile:
     profile: ConnectionProfile
     path: Path | None = field(repr=False)
+    identity: str | None = field(repr=False)
     credential_managed: bool
 
 
@@ -64,6 +66,7 @@ def from_row(row: RowMapping) -> StoredProfile:
             state=ConnectionState.UNVERIFIED,
         ),
         path,
+        row["file_identity"],
         row["credential_managed"],
     )
 
@@ -105,7 +108,9 @@ class ProfileRepository:
             ).mappings()
             return [from_row(row) for row in rows]
 
-    def create(self, settings: ProfileSettings, path: Path | None) -> StoredProfile:
+    def create(
+        self, settings: ProfileSettings, path: Path | None, identity: str | None
+    ) -> StoredProfile:
         id = uuid4()
         with self._transaction(write=True) as connection:
             if (
@@ -121,13 +126,19 @@ class ProfileRepository:
                     revision=1,
                     configuration=settings.model_dump_json(),
                     file_path=str(path) if path is not None else None,
+                    file_identity=identity,
                     credential_managed=False,
                 )
             )
             return self._get(connection, id)
 
     def update(
-        self, id: UUID, revision: int, settings: ProfileSettings, path: Path | None
+        self,
+        id: UUID,
+        revision: int,
+        settings: ProfileSettings,
+        path: Path | None,
+        identity: str | None,
     ) -> StoredProfile:
         with self._transaction(write=True) as connection:
             current = self._get(connection, id)
@@ -143,6 +154,7 @@ class ProfileRepository:
                     revision=revision + 1,
                     configuration=settings.model_dump_json(),
                     file_path=str(path) if path is not None else None,
+                    file_identity=identity,
                 )
             )
             return self._get(connection, id)

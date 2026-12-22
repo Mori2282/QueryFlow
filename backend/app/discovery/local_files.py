@@ -5,7 +5,7 @@ import os
 import struct
 import sys
 from collections.abc import Generator, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from ctypes import wintypes as w
 from pathlib import Path
 from typing import BinaryIO
@@ -20,6 +20,13 @@ DIRECTORY_ROW = struct.Struct("<II6qIII")
 
 class UnsafeLocalPath(OSError):
     pass
+
+
+def file_identity(stream: BinaryIO) -> str:
+    stat = os.fstat(stream.fileno())
+    if not stat.st_ino:
+        raise UnsafeLocalPath
+    return f"{stat.st_dev:x}:{stat.st_ino:x}:{stat.st_birthtime_ns:x}"
 
 
 def normalized_local_path(path: Path) -> Path:
@@ -67,7 +74,7 @@ class LocalFiles:
         self._close = kernel.CloseHandle
         self._close.argtypes, self._close.restype = [w.HANDLE], w.BOOL
 
-    def _open(self, path: Path, *, directory: bool) -> int:
+    def _open(self, path: Path, *, directory: bool, share_write: bool = True) -> int:
         normalized_local_path(path)
         # Reject reparse points in the selected path itself and in all of its ancestors.
         for parent in (*reversed(path.parents), path):
@@ -78,7 +85,7 @@ class LocalFiles:
             0x02000000 | 0x00200000 | 0x00100000
         )  # BACKUP_SEMANTICS | OPEN_REPARSE_POINT | OPEN_NO_RECALL
         handle = self._create(
-            str(path), access, 3, None, 3, flags, None
+            str(path), access, 3 if share_write else 1, None, 3, flags, None
         )  # OPEN_EXISTING, no delete sharing
         if handle == c.c_void_p(-1).value:
             raise c.WinError()
@@ -106,8 +113,8 @@ class LocalFiles:
         return handle
 
     @contextmanager
-    def open(self, path: Path) -> Iterator[BinaryIO]:
-        handle = self._open(path, directory=False)
+    def open(self, path: Path, *, share_write: bool = True) -> Iterator[BinaryIO]:
+        handle = self._open(path, directory=False, share_write=share_write)
         try:
             fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
         except OSError:
@@ -119,6 +126,17 @@ class LocalFiles:
             os.close(fd)
             raise
         with stream:
+            yield stream
+
+    @contextmanager
+    def stable_file(self, path: Path) -> Iterator[BinaryIO]:
+        # Retain no-delete directory handles while the downstream SQLite VFS opens by name.
+        with ExitStack() as stack:
+            for parent in reversed(path.parents):
+                if parent != Path(path.anchor):
+                    handle = self._open(parent, directory=True)
+                    stack.callback(self._close, handle)
+            stream = stack.enter_context(self.open(path, share_write=False))
             yield stream
 
     def entries(self, path: Path) -> Generator[tuple[str, bool]]:
