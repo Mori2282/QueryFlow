@@ -1,5 +1,7 @@
 # Скриншоты Phase 2A
 
+Результаты проверки SQLite, PostgreSQL и SQL Server в обеих темах находятся в [галерее Phase 2G](phase-2g/README.md).
+
 Список профилей в обеих темах и редактор PostgreSQL находятся в [галерее Phase 2F](phase-2f/README.md).
 
 Сравнение Data Sources до и после полировки и результат выбора CSV находятся в [галерее Data Sources](sources-polish/README.md).
