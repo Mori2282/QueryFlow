@@ -81,6 +81,7 @@ CREATE TABLE audit_shapes.segment PARTITION OF audit_shapes.grouped DEFAULT;
 CREATE TABLE audit_shapes.root (id INTEGER);
 CREATE TABLE restricted.branch () INHERITS (audit_shapes.root);
 INSERT INTO audit_shapes.plain (id) VALUES (7);
+INSERT INTO audit_shapes.grouped (id) VALUES (19);
 GRANT USAGE ON SCHEMA audit_shapes TO qf_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA audit_shapes TO qf_reader;
 CREATE TABLE inventory.parent (id INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);

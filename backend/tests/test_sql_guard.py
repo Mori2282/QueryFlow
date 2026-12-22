@@ -514,6 +514,40 @@ def test_canonical_query_on_postgres_tls_fixture() -> None:
         }
     )
     guard = SqlGuard(fixture)
+    leaf_sql = "SELECT id FROM segment"
+    assert guard.validate(fixture.source, leaf_sql).result.reasons == (
+        BlockReason.RELATION_NOT_ALLOWED,
+    )
+    selected = fixture.state.snapshot
+    assert selected is not None
+    fixture.state = fixture.state.model_copy(
+        update={
+            "snapshot": selected.model_copy(
+                update={
+                    "scope_revision": uuid4(),
+                    "selection": (
+                        *selected.selection,
+                        CatalogSelection(relation="segment", columns=("id",)),
+                    ),
+                }
+            )
+        }
+    )
+    leaf = guard.validate(fixture.source, leaf_sql)
+    assert leaf.canonical_sql is not None
+    (used,) = leaf.result.used_objects
+    assert (used.schema_name, used.relation, used.columns) == (
+        "audit_shapes",
+        "segment",
+        ("id",),
+    )
+    with (
+        connector._connection(
+            target, Deadline(monotonic() + 8, lambda: False)
+        ) as connection,
+        closing(connection.execute(leaf.canonical_sql)) as rows,
+    ):
+        assert rows.fetchall() == [(19,)]
     for relation in ("grouped", "root"):
         assert guard.validate(
             fixture.source, f"SELECT id FROM {relation}"
