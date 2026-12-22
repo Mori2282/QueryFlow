@@ -99,14 +99,17 @@
 .active-routes[data-page="sources"]::before {
   transform: translateY(44px);
 }
-.active-routes[data-page="settings"]::before {
+.active-routes[data-page="schema"]::before {
   transform: translateY(88px);
 }
-.active-routes[data-page="appearance"]::before {
+.active-routes[data-page="settings"]::before {
   transform: translateY(132px);
 }
-.active-routes[data-page="system"]::before {
+.active-routes[data-page="appearance"]::before {
   transform: translateY(176px);
+}
+.active-routes[data-page="system"]::before {
+  transform: translateY(220px);
 }
 .nav-divider {
   height: 1px;

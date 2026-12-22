@@ -11,6 +11,7 @@ import "./styles/ui.css";
 import "./styles/shell.css";
 import "./styles/core-screens.css";
 import "./styles/discovery.css";
+import "./styles/schema.css";
 import "./styles/appearance.css";
 
 const queryClient = new QueryClient({

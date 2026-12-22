@@ -8,12 +8,12 @@ import type { RuntimeStatus } from "./runtime";
 const pages = {
   overview: "workspace",
   sources: "database",
+  schema: "schema",
   settings: "settings",
   appearance: "palette",
   system: "activity",
 } as const;
 const future = {
-  schema: "schema",
   ai: "spark",
   reports: "reports",
 } as const satisfies Record<string, IconName>;

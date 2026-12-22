@@ -1,4 +1,6 @@
-# Скриншоты Phase 2A
+# Скриншоты QueryFlow
+
+Schema Explorer с проверенной структурой SQLite показан в [галерее Phase 3](phase-3/README.md).
 
 Результаты проверки SQLite, PostgreSQL и SQL Server в обеих темах находятся в [галерее Phase 2G](phase-2g/README.md).
 

@@ -5,6 +5,7 @@ export const pageLinks = {
   welcome: "#/welcome",
   overview: "#/overview",
   sources: "#/sources",
+  schema: "#/schema",
   settings: "#/settings",
   appearance: "#/appearance",
   system: "#/system",

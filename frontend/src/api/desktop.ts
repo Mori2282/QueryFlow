@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  CatalogRefresh,
+  CatalogScopeUpdate,
+  CatalogState,
   ConnectionFileChoice,
   ConnectionProfile,
   CredentialInput,
@@ -68,6 +71,30 @@ export function selectDiscoveryFiles(
 export function listConnectionProfiles(): Promise<ConnectionProfile[]> {
   return fromDesktop(() =>
     invoke<ConnectionProfile[]>("list_connection_profiles"),
+  );
+}
+
+export function getSchemaCatalog(id: string) {
+  return fromDesktop(() =>
+    invoke<CatalogState | null>("get_schema_catalog", { id }),
+  );
+}
+
+export function refreshSchemaCatalog(id: string, value: CatalogRefresh) {
+  return fromDesktop(() =>
+    invoke<CatalogState>("refresh_schema_catalog", { id, value }),
+  );
+}
+
+export function cancelSchemaCatalog(id: string, operation: string) {
+  return fromDesktop(() =>
+    invoke<CatalogState>("cancel_schema_catalog", { id, operation }),
+  );
+}
+
+export function updateSchemaScope(id: string, value: CatalogScopeUpdate) {
+  return fromDesktop(() =>
+    invoke<CatalogState>("update_schema_scope", { id, value }),
   );
 }
 

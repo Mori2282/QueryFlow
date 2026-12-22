@@ -207,6 +207,27 @@ def main():
             )
 
 
+def packaged_catalog(request, path, schema_name):
+    route = f"{path}/catalog"
+    started = request(
+        "POST",
+        route,
+        {"revision": 1, "schema_name": schema_name, "consent": True},
+        expected=202,
+    )
+    limit = monotonic() + 15
+    while monotonic() < limit:
+        state = request("GET", route)
+        assert state["operation_id"] == started["operation_id"]
+        if state["status"] == "ready":
+            snapshot = state["snapshot"]
+            assert not snapshot["metadata"]["partial"]
+            return snapshot
+        assert state["status"] == "running", state.get("code")
+        sleep(0.06)
+    raise AssertionError("Packaged catalog refresh did not complete")
+
+
 def check_connectors(request, args, folder, source, before):
     base = "/api/v1/connection-profiles"
     picked = request("POST", f"{base}/files", {"path": str(source)}, expected=201)
@@ -225,10 +246,26 @@ def check_connectors(request, args, folder, source, before):
         },
         expected=201,
     )
-    code = result(request, f"{base}/{sqlite['id']}")
+    path = f"{base}/{sqlite['id']}"
+    code = result(request, path)
     assert code == "ok", code
+    snapshot = packaged_catalog(request, path, "main")
+    (table,) = snapshot["metadata"]["relations"]
+    assert table["name"] == "sample" and table["columns"][0]["name"] == "id"
+    scoped = request(
+        "PUT",
+        f"{path}/catalog/scope",
+        {
+            "version": snapshot["version"],
+            "scope_revision": snapshot["scope_revision"],
+            "selection": [{"relation": "sample", "columns": ["id"]}],
+        },
+    )
+    assert scoped["snapshot"]["selection"] == [
+        {"relation": "sample", "columns": ["id"]}
+    ]
     assert source.read_bytes() == before
-    print("Packaged SQLite probe passed with unchanged source bytes.")
+    print("Packaged SQLite probe, schema and scope passed with unchanged source bytes.")
     if args.postgres_port:
         profile = request(
             "POST",
@@ -256,8 +293,20 @@ def check_connectors(request, args, folder, source, before):
         )
         code = result(request, path)
         assert code == "ok", code
+        snapshot = packaged_catalog(request, path, "inventory")
+        relations = {
+            relation["name"]: relation for relation in snapshot["metadata"]["relations"]
+        }
+        assert set(relations) == {"parent", "child", "child_view"}
+        assert relations["child"]["foreign_keys"][0]["target"] == "parent"
+        assert {column["name"] for column in relations["child"]["columns"]} == {
+            "id",
+            "parent_id",
+        }
         assert b"fixture-reader" not in (folder / "app/queryflow.sqlite3").read_bytes()
-        print("Packaged PostgreSQL probe passed over verified TLS.")
+        print(
+            "Packaged PostgreSQL probe and restricted schema passed over verified TLS."
+        )
     check_odbc_failure(request, base, expect_driver=args.expect_odbc18)
 
 

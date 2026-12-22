@@ -70,7 +70,7 @@ async function connect() {
 }
 
 test("Spatial Edition screens in the QueryFlow WebView2", {
-  timeout: 90_000,
+  timeout: 120_000,
 }, async (t) => {
   const browser = await connect();
   t.after(() => browser.close());
@@ -1088,6 +1088,140 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
         }
       },
     );
+    if (process.env.QUERYFLOW_QA_SCHEMA === "1") {
+      await t.test(
+        "schema explorer reads and scopes an isolated SQLite source",
+        async () => {
+          const fixture =
+            await evaluate(`window.__TAURI_INTERNALS__.invoke('list_connection_profiles')
+          .then(items => items.find(item => item.settings.name === 'Warehouse schema fixture')?.id)`);
+          assert.ok(
+            fixture,
+            "Seed the synthetic schema profile before running this check",
+          );
+          await evaluate(`(async () => {
+            const id = ${JSON.stringify(fixture)};
+            const invoke = (name, value) => window.__TAURI_INTERNALS__.invoke(name, value);
+            const state = await invoke('get_schema_catalog', {id});
+            if (state?.snapshot?.selection.length) {
+              const {version, scope_revision} = state.snapshot;
+              await invoke('update_schema_scope', {id, value: {version, scope_revision, selection: []}});
+            }
+            return true;
+          })()`);
+          const select = ".schema-header select";
+          const controls = ".schema-controls";
+          const relation = ".schema-object-detail h2";
+          const load = '[data-action="load-schema"]';
+          const search = ".schema-objects input[type=search]";
+          await savePreferences("dark", "ru");
+          await go("#/schema", select);
+          assert.equal(
+            await evaluate(
+              "document.querySelector('.active-routes a[aria-current=page]').getAttribute('href')",
+            ),
+            "#/schema",
+          );
+          await waitFor(`(() => {
+            const routes = document.querySelector('.active-routes');
+            const active = routes.querySelector('a[aria-current=page]');
+            const distance = active.getBoundingClientRect().top - routes.getBoundingClientRect().top;
+            const marker = new DOMMatrix(getComputedStyle(routes, '::before').transform).m42;
+            return Math.abs(distance - marker) < 1;
+          })()`);
+          await setSelect(select, fixture);
+          await waitFor(`document.querySelector('${load}:enabled')`);
+          await evaluate(`document.querySelector('${load}').focus()`);
+          await press("Enter", 13);
+          await waitFor(
+            "document.querySelectorAll('.schema-object').length === 3",
+          );
+          await setInput(search, "total_cents");
+          await waitFor(
+            `document.querySelectorAll('.schema-object').length === 1 && document.querySelector('${relation}')?.textContent === 'orders'`,
+          );
+          assert.ok(
+            await evaluate(
+              "document.querySelector('.schema-columns tr[data-match=true] th').textContent === 'total_cents'",
+            ),
+          );
+          await click(".schema-disclosure .button");
+          await waitFor(
+            `document.querySelector('${relation}')?.textContent === 'customers'`,
+          );
+          await setInput(search, "orders");
+          await waitFor(
+            `document.querySelector('${relation}')?.textContent === 'orders'`,
+          );
+          await click(".schema-columns tbody input");
+          await click(".schema-scope .button");
+          await waitFor(
+            `document.querySelector('${controls} [role=status]')?.textContent.includes('Область сохранена')`,
+          );
+          const stored =
+            await evaluate(`window.__TAURI_INTERNALS__.invoke('get_schema_catalog', {id: ${JSON.stringify(fixture)}})
+          .then(state => state.snapshot.selection)`);
+          assert.deepEqual(stored, [{ relation: "orders", columns: ["id"] }]);
+
+          for (const [theme, locale] of [
+            ["dark", "ru"],
+            ["light", "en"],
+          ]) {
+            await savePreferences(theme, locale);
+            await go("#/schema", select);
+            await setSelect(select, fixture);
+            await waitFor(
+              "document.querySelectorAll('.schema-object').length === 3",
+            );
+            await click(".schema-object-list li:nth-child(2) button");
+            await waitFor(
+              `document.querySelector('${relation}')?.textContent === 'orders'`,
+            );
+            for (const [width, height] of [
+              [1024, 680],
+              [2560, 1440],
+            ]) {
+              await call("Emulation.setDeviceMetricsOverride", {
+                width,
+                height,
+                deviceScaleFactor: 1,
+                mobile: false,
+              });
+              assert.ok(
+                await evaluate(
+                  "document.querySelector('.main').scrollWidth <= document.querySelector('.main').clientWidth + 1",
+                ),
+              );
+            }
+            if (process.env.QUERYFLOW_QA_SCHEMA_SCREENSHOTS === "1") {
+              await call("Emulation.setDeviceMetricsOverride", {
+                width: 1360,
+                height: 900,
+                deviceScaleFactor: 1,
+                mobile: false,
+              });
+              await evaluate(
+                "document.activeElement.blur(); document.querySelector('.main').scrollTop = 0; document.fonts.ready.then(() => true)",
+              );
+              await delay(350);
+              const directory = new URL(
+                "../../docs/screenshots/phase-3/",
+                import.meta.url,
+              );
+              await mkdir(directory, { recursive: true });
+              const { data } = await call("Page.captureScreenshot", {
+                format: "png",
+              });
+              await writeFile(
+                new URL(`schema-${theme}.png`, directory),
+                Buffer.from(data, "base64"),
+              );
+            }
+          }
+          await call("Emulation.clearDeviceMetricsOverride");
+        },
+      );
+    }
     assert.deepEqual(browser.exceptions, []);
   } finally {
     await call("Emulation.clearDeviceMetricsOverride");

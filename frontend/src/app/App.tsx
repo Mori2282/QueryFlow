@@ -9,6 +9,7 @@ import { usePage } from "./navigation";
 import { Overview } from "./Overview";
 import { SystemPage } from "./Pages";
 import { useRuntime, useSettings } from "./runtime";
+import { SchemaExplorer } from "./SchemaExplorer";
 import { Settings } from "./Settings";
 import { Shell } from "./Shell";
 import {
@@ -84,6 +85,13 @@ export function App() {
       <DataSources
         labels={labels}
         content={content.sources}
+        locale={locale}
+        runtime={runtime.status}
+      />
+    ),
+    schema: (
+      <SchemaExplorer
+        labels={labels}
         locale={locale}
         runtime={runtime.status}
       />

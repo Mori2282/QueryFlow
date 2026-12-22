@@ -327,6 +327,20 @@ test("installed QueryFlow boot, IPC and first screen", {
         ),
       );
       await evaluate("document.querySelector('.manual-connection').close()");
+      await evaluate("location.hash='#/schema'");
+      await until(() =>
+        evaluate(
+          "document.querySelector('.schema-page h1') && !document.querySelector('.schema-page .skeleton')",
+        ),
+      );
+      const catalog = await until(async () => {
+        const code =
+          await evaluate(`window.__TAURI_INTERNALS__.invoke('get_schema_catalog', {
+          id: crypto.randomUUID(),
+        }).then(() => 'unexpected_success', error => error.code)`);
+        return code === "backend_busy" ? false : code;
+      });
+      assert.equal(catalog, "profile_not_found");
     }
     if (mode === "toggle") {
       await evaluate("location.hash='#/appearance'");
