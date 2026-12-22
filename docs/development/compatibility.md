@@ -29,6 +29,7 @@ Windows-провайдеры используют стандартные биб�
 | Область | Выбранное семейство или кандидат | Что осталось проверить |
 |---|---|---|
 | Данные и хранение | SQLAlchemy 2.1.10, Alembic, SQLGlot, keyring, psutil. pandas при появлении сценария обработки | Миграции приложения, платформенные зависимости, лимиты памяти, диалекты и bundled binaries. [SQLAlchemy](https://www.sqlalchemy.org/download.html) |
+| SQL Guard | SQLGlot 30.41.0, pure Python wheel | Закреплён в `uv.lock`. Проверен на CPython 3.13 x64 с разборами SQLite, PostgreSQL и T-SQL. [SQLGlot 30.41.0](https://pypi.org/project/sqlglot/30.41.0/) |
 | PostgreSQL | `psycopg[binary]` 3.3.10 | На Windows x64 проверен реальный PostgreSQL 17.6 с TLS и отдельной ролью. PyInstaller включает libpq и DLL из wheel. [psycopg-binary](https://pypi.org/project/psycopg-binary/3.3.10/) |
 | SQL Server | `pyodbc` 5.5.0, ODBC Driver 18 x64 | Driver 18 обнаружен из CPython 3.13 x64. Проверен вызов драйвера с недоступным loopback-адресом. Для успешного входа требуются тестовый SQL Server и доверенный сертификат. [pyodbc](https://pypi.org/project/pyodbc/5.5.0/) · [Microsoft ODBC Driver](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server) |
 | SQLite | `sqlite3` из CPython, SQLAlchemy SQLite dialect | Версия SQLite хоста — 3.49.1. Требуются отдельные тесты миграций, URI read-only и блокировок источника |

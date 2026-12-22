@@ -2,6 +2,8 @@
 
 ## 0.2.3 — Discovery Engine, Connection Manager и проверка подключений
 
+- Добавлен внутренний SQL Guard с проверкой AST, разрешённой области и канонической формы SQL. [Контракт](docs/security/sql-guard.md)
+
 - Добавлен Schema Explorer с серверным чтением структуры, поиском по таблицам и колонкам, переходами по внешним ключам и выбором разрешённой области на текущий сеанс. [Приёмка Schema Explorer](Phase%203/3.3-schema-explorer.md)
 
 - Добавлены профили PostgreSQL, SQL Server и SQLite с созданием, редактированием и удалением. Секреты хранятся через Windows Credential Manager или в явно выбранном текущем сеансе.

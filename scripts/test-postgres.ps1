@@ -87,7 +87,8 @@ GRANT SELECT (id, parent_id) ON inventory.child TO qf_reader;
 '@))
     $env:QUERYFLOW_TEST_POSTGRES_PORT = "$port"
     Push-Location (Join-Path $root 'backend')
-    try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py') }
+    try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py',
+        'tests/test_sql_guard.py::test_canonical_query_on_postgres_tls_fixture') }
     finally { Pop-Location }
     if ($Packaged) {
         Invoke-Checked $python @((Join-Path $root 'scripts/test-connection-sidecar.py'), '--postgres-port', "$port")

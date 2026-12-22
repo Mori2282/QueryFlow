@@ -18,3 +18,5 @@
 PyInstaller используется как инструмент упаковки с исключением для сгенерированных приложений. Проверка полного набора notices для содержимого Windows-установщика относится к выпуску. [Лицензия PyInstaller](https://pyinstaller.org/en/stable/license.html).
 
 В Phase 2G метаданные wheel указывают `LGPL-3.0-only` для `psycopg` и `psycopg-binary` 3.3.10 и `MIT-0` для `pyodbc` 5.5.0. В комплекте wheel есть тексты лицензий. Список лицензий DLL из wheel следует учитывать в полном аудите notices перед публикацией установщика. Microsoft ODBC Driver 18 устанавливается отдельно. [psycopg](https://pypi.org/project/psycopg/3.3.10/) · [psycopg-binary](https://pypi.org/project/psycopg-binary/3.3.10/) · [pyodbc](https://pypi.org/project/pyodbc/5.5.0/)
+
+SQLGlot 30.41.0 использует MIT согласно метаданным wheel. Зависимость закреплена в `uv.lock` для AST-проверки SQL. [SQLGlot 30.41.0](https://pypi.org/project/sqlglot/30.41.0/)

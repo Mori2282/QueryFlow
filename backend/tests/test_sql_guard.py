@@ -1,0 +1,421 @@
+import os
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from time import monotonic
+from uuid import UUID, uuid4
+
+import pytest
+from pydantic import SecretStr
+
+from app.catalog import CatalogSelection, CatalogSnapshot, CatalogState, CatalogStatus
+from app.connections.domain import (
+    Authentication,
+    ConnectionKind,
+    ProfileSettings,
+    TlsVerification,
+)
+from app.connectors.domain import Deadline, ProbeInput
+from app.connectors.metadata import (
+    ColumnMetadata,
+    RelationKind,
+    RelationMetadata,
+    SchemaMetadata,
+)
+from app.connectors.postgres import PostgresConnector
+from app.sql_guard.contracts import BlockReason, ValidationStatus
+from app.sql_guard.service import SqlGuard
+
+
+class FixtureCatalog:
+    def __init__(self, kind: ConnectionKind = ConnectionKind.SQLITE) -> None:
+        self.source = uuid4()
+        self.schema = "main" if kind is ConnectionKind.SQLITE else "sales"
+        datatype = "int" if kind is ConnectionKind.SQL_SERVER else "integer"
+        relations = [
+            self.relation("orders", ("id", "amount", "private"), datatype),
+            self.relation("items", ("id", "order_id"), datatype),
+            self.relation("Order Detail", ("Item ID",), datatype),
+            self.relation("summary", ("id",), datatype, RelationKind.VIEW),
+            self.relation("blocked", ("id",), datatype),
+        ]
+        self.state = CatalogState(
+            operation_id=uuid4(),
+            status=CatalogStatus.READY,
+            snapshot=CatalogSnapshot(
+                source_id=self.source,
+                profile_revision=3,
+                dialect=kind,
+                version=uuid4(),
+                scope_revision=uuid4(),
+                refreshed_at=datetime.now(UTC),
+                metadata=SchemaMetadata(
+                    database="fixture",
+                    schemas=(self.schema,),
+                    schema_name=self.schema,
+                    relations=tuple(relations),
+                    partial=False,
+                ),
+                selection=(
+                    CatalogSelection(relation="orders", columns=("id", "amount")),
+                    CatalogSelection(relation="items", columns=("id", "order_id")),
+                    CatalogSelection(relation="Order Detail", columns=("Item ID",)),
+                    CatalogSelection(relation="summary", columns=("id",)),
+                ),
+            ),
+        )
+
+    @staticmethod
+    def relation(
+        name: str,
+        fields: tuple[str, ...],
+        datatype: str,
+        kind: RelationKind = RelationKind.TABLE,
+    ) -> RelationMetadata:
+        return RelationMetadata(
+            name=name,
+            kind=kind,
+            comment=None,
+            columns=tuple(
+                ColumnMetadata(
+                    name=field, data_type=datatype, nullable=False, comment=None
+                )
+                for field in fields
+            ),
+            primary_key=None,
+            unique_keys=(),
+            foreign_keys=(),
+            indexes=(),
+        )
+
+    def read(self, source: UUID) -> CatalogState | None:
+        return self.state if self.source == source else None
+
+
+@pytest.mark.parametrize("kind", list(ConnectionKind))
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT id, amount FROM orders WHERE amount > 0 ORDER BY id",
+        "SELECT COUNT(*) AS quantity, COUNT(DISTINCT amount) AS amounts FROM orders",
+        "SELECT o.id, SUM(o.amount) AS total FROM orders AS o JOIN items AS i "
+        "ON o.id=i.order_id GROUP BY o.id HAVING SUM(o.amount)>10 ORDER BY total",
+        "WITH recent AS (SELECT id, amount FROM orders) SELECT id FROM recent WHERE amount > 0",
+        "WITH recent AS (SELECT id FROM orders), chosen AS (SELECT id FROM recent) SELECT id FROM chosen",
+        "SELECT r.id FROM (SELECT id FROM orders) AS r",
+        "SELECT id FROM orders WHERE id IN (SELECT order_id FROM items)",
+        "SELECT o.id FROM orders AS o WHERE EXISTS (SELECT i.id FROM items AS i)",
+        "SELECT id, (SELECT MAX(amount) FROM orders) AS largest FROM items",
+        "SELECT id FROM orders UNION ALL SELECT id FROM items ORDER BY id",
+        "SELECT id, ROW_NUMBER() OVER (PARTITION BY id ORDER BY amount) AS rn FROM orders",
+        "SELECT amount + 1 AS next_amount FROM orders WHERE amount BETWEEN 1 AND 20",
+    ],
+)
+def test_approved_read_only_shapes(kind: ConnectionKind, query: str) -> None:
+    fixture = FixtureCatalog(kind)
+    decision = SqlGuard(fixture).validate(fixture.source, query)
+    assert decision.result.status is ValidationStatus.APPROVED, decision.result.reasons
+    assert decision.canonical_sql is not None
+    assert decision.result.query_version
+    assert decision.result.used_objects
+    assert all(
+        item.schema_name == fixture.schema for item in decision.result.used_objects
+    )
+    assert all("private" not in item.columns for item in decision.result.used_objects)
+
+
+@pytest.mark.parametrize(
+    ("kind", "query", "qualified"),
+    [
+        (
+            ConnectionKind.SQLITE,
+            'SELECT "Item ID" FROM "Order Detail" LIMIT 10',
+            '"main"."Order Detail"',
+        ),
+        (
+            ConnectionKind.POSTGRESQL,
+            'SELECT "Item ID" FROM sales."Order Detail" LIMIT 10',
+            '"sales"."Order Detail"',
+        ),
+        (
+            ConnectionKind.SQL_SERVER,
+            "SELECT TOP (10) [Item ID] FROM [sales].[Order Detail]",
+            "[sales].[Order Detail]",
+        ),
+    ],
+)
+def test_quoted_identifier_normalization_and_limit(
+    kind: ConnectionKind, query: str, qualified: str
+) -> None:
+    fixture = FixtureCatalog(kind)
+    decision = SqlGuard(fixture).validate(fixture.source, query)
+    assert decision.canonical_sql is not None, decision.result.reasons
+    assert qualified in decision.canonical_sql
+    assert decision.result.used_objects[0].columns == ("Item ID",)
+
+
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("SELECT FROM", BlockReason.INVALID_SQL),
+        (
+            "SELECT id FROM orders; SELECT id FROM items",
+            BlockReason.MULTIPLE_STATEMENTS,
+        ),
+        ("CREATE TABLE example(id INTEGER)", BlockReason.UNSUPPORTED_SYNTAX),
+        ("INSERT INTO orders VALUES (1, 2, 3)", BlockReason.UNSUPPORTED_SYNTAX),
+        ("UPDATE orders SET amount=1", BlockReason.UNSUPPORTED_SYNTAX),
+        ("DELETE FROM orders", BlockReason.UNSUPPORTED_SYNTAX),
+        ("DROP TABLE orders", BlockReason.UNSUPPORTED_SYNTAX),
+        ("SELECT id INTO sample FROM orders", BlockReason.UNSUPPORTED_SYNTAX),
+        ("SELECT id FROM orders FOR UPDATE", BlockReason.UNSUPPORTED_SYNTAX),
+        ("SELECT id FROM orders OFFSET 3", BlockReason.UNSUPPORTED_SYNTAX),
+        ("SELECT id FROM orders LIMIT 1001", BlockReason.ROW_LIMIT),
+        ("SELECT id FROM orders LIMIT -1", BlockReason.ROW_LIMIT),
+        ("SELECT * FROM orders", BlockReason.WILDCARD_NOT_ALLOWED),
+        ("SELECT o.* FROM orders AS o", BlockReason.WILDCARD_NOT_ALLOWED),
+        (
+            "SELECT id FROM orders WHERE private = 'fixture-value'",
+            BlockReason.COLUMN_NOT_ALLOWED,
+        ),
+        ("SELECT id FROM orders ORDER BY private", BlockReason.COLUMN_NOT_ALLOWED),
+        ("SELECT id FROM blocked", BlockReason.RELATION_NOT_ALLOWED),
+        ("SELECT id FROM summary", BlockReason.RELATION_NOT_ALLOWED),
+        ("SELECT id FROM outside.orders", BlockReason.RELATION_NOT_ALLOWED),
+        ("SELECT id FROM other.sales.orders", BlockReason.UNSUPPORTED_SYNTAX),
+        ("SELECT id FROM pg_catalog.pg_class", BlockReason.RELATION_NOT_ALLOWED),
+        (
+            "SELECT id FROM orders AS o JOIN items AS i ON i.id=o.id",
+            BlockReason.AMBIGUOUS_IDENTIFIER,
+        ),
+        (
+            "SELECT o.id FROM orders AS o JOIN items AS o ON o.id=o.id",
+            BlockReason.AMBIGUOUS_IDENTIFIER,
+        ),
+        ("SELECT imaginary.id FROM orders AS o", BlockReason.COLUMN_NOT_ALLOWED),
+        (
+            "WITH recent AS (SELECT private FROM orders) SELECT private FROM recent",
+            BlockReason.COLUMN_NOT_ALLOWED,
+        ),
+        (
+            "SELECT id FROM orders WHERE id IN (SELECT private FROM orders)",
+            BlockReason.COLUMN_NOT_ALLOWED,
+        ),
+        (
+            "SELECT id FROM orders UNION SELECT id FROM blocked",
+            BlockReason.RELATION_NOT_ALLOWED,
+        ),
+        (
+            "SELECT id FROM orders UNION SELECT id, order_id FROM items",
+            BlockReason.UNSUPPORTED_SYNTAX,
+        ),
+        ("SELECT unknown_metric(amount) FROM orders", BlockReason.FUNCTION_NOT_ALLOWED),
+        ("SELECT id FROM orders WHERE id=:value", BlockReason.UNSUPPORTED_SYNTAX),
+        ("SELECT " + "(" * 60 + "1" + ")" * 60, BlockReason.QUERY_COMPLEXITY),
+        ("SELECT '" + "a" * 17_000 + "'", BlockReason.QUERY_COMPLEXITY),
+    ],
+)
+def test_ordinary_denials_have_no_candidate_or_input_in_result(
+    query: str, reason: BlockReason
+) -> None:
+    fixture = FixtureCatalog(ConnectionKind.POSTGRESQL)
+    decision = SqlGuard(fixture).validate(fixture.source, query)
+    assert decision.result.status is ValidationStatus.BLOCKED
+    assert decision.result.reasons == (reason,)
+    assert decision.result.used_objects == ()
+    assert decision.result.query_version is None
+    assert decision.canonical_sql is None
+    assert "fixture-value" not in decision.result.model_dump_json()
+
+
+def test_sqlite_attach_is_rejected_without_opening_a_file() -> None:
+    fixture = FixtureCatalog()
+    result = SqlGuard(fixture).validate(
+        fixture.source, "ATTACH DATABASE 'fixture.db' AS example"
+    )
+    assert result.result.reasons == (BlockReason.UNSUPPORTED_SYNTAX,)
+    assert result.canonical_sql is None
+
+
+def test_parser_fallback_does_not_log_query_literals(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fixture = FixtureCatalog(ConnectionKind.POSTGRESQL)
+    with caplog.at_level("WARNING", logger="sqlglot"):
+        decision = SqlGuard(fixture).validate(
+            fixture.source, "EXPLAIN SELECT 'synthetic-private-value'"
+        )
+    assert decision.result.status is ValidationStatus.BLOCKED
+    assert "synthetic-private-value" not in caplog.text
+    assert "synthetic-private-value" not in decision.result.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("kind", "query"),
+    [
+        (ConnectionKind.SQLITE, "PRAGMA user_version"),
+        (ConnectionKind.SQLITE, "SELECT id FROM sqlite_schema"),
+        (ConnectionKind.SQL_SERVER, "EXECUTE fixture_report"),
+        (ConnectionKind.SQL_SERVER, "SELECT id INTO sample FROM orders"),
+        (ConnectionKind.SQL_SERVER, "SELECT TOP (1001) id FROM orders"),
+        (
+            ConnectionKind.POSTGRESQL,
+            "WITH RECURSIVE names AS (SELECT id FROM orders) SELECT id FROM names",
+        ),
+        (
+            ConnectionKind.POSTGRESQL,
+            "SELECT id FROM orders AS o WHERE EXISTS (SELECT id FROM items WHERE order_id=o.id)",
+        ),
+    ],
+)
+def test_dialect_boundaries_deny_unimplemented_forms(
+    kind: ConnectionKind, query: str
+) -> None:
+    fixture = FixtureCatalog(kind)
+    decision = SqlGuard(fixture).validate(fixture.source, query)
+    assert decision.result.status is ValidationStatus.BLOCKED
+    assert decision.canonical_sql is None
+
+
+@pytest.mark.parametrize(
+    "status", [CatalogStatus.STALE, CatalogStatus.RUNNING, CatalogStatus.FAILED]
+)
+def test_catalog_must_be_current(status: CatalogStatus) -> None:
+    fixture = FixtureCatalog()
+    fixture.state = fixture.state.model_copy(update={"status": status})
+    result = SqlGuard(fixture).validate(fixture.source, "SELECT id FROM orders").result
+    assert result.reasons == (BlockReason.CATALOG_UNAVAILABLE,)
+
+
+def test_binding_retains_versions_and_exact_input_version() -> None:
+    fixture = FixtureCatalog()
+    guard = SqlGuard(fixture)
+    sql = "SELECT id FROM orders"
+    first = guard.validate(fixture.source, sql)
+    second = guard.validate(fixture.source, sql)
+    changed = guard.validate(fixture.source, sql + ";")
+    assert first.canonical_sql and first.canonical_sql == changed.canonical_sql
+    assert first.result.validation_id != second.result.validation_id
+    assert first.result.query_version == second.result.query_version
+    assert first.result.query_version != changed.result.query_version
+    assert fixture.state.snapshot is not None
+    assert first.result.catalog_version == fixture.state.snapshot.version
+    assert first.result.policy_version == fixture.state.snapshot.scope_revision
+    assert first.result.profile_revision == 3
+    assert first.canonical_sql not in repr(first)
+
+
+def test_revalidation_fails_when_scope_changes_during_analysis() -> None:
+    fixture = FixtureCatalog()
+
+    class ChangedCatalog:
+        reads = 0
+
+        def read(self, source: UUID) -> CatalogState | None:
+            self.reads += 1
+            state = fixture.read(source)
+            assert state is not None and state.snapshot is not None
+            if self.reads == 1:
+                return state
+            return state.model_copy(
+                update={
+                    "snapshot": state.snapshot.model_copy(
+                        update={"scope_revision": uuid4()},
+                    )
+                }
+            )
+
+    result = SqlGuard(ChangedCatalog()).validate(
+        fixture.source, "SELECT id FROM orders"
+    )
+    assert result.result.reasons == (BlockReason.CATALOG_CHANGED,)
+    assert result.canonical_sql is None
+
+
+def test_canonical_query_is_accepted_by_read_only_sqlite(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic.sqlite"
+    with closing(sqlite3.connect(path)) as writable, writable:
+        writable.executescript(
+            "CREATE TABLE orders (id INTEGER, amount INTEGER, private TEXT);"
+            "INSERT INTO orders VALUES (1, 10, 'fixture'), (2, 15, 'fixture');"
+        )
+    before = path.read_bytes()
+    fixture = FixtureCatalog()
+    decision = SqlGuard(fixture).validate(
+        fixture.source, "SELECT SUM(amount) AS total FROM orders"
+    )
+    assert decision.canonical_sql is not None
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as readonly:
+        readonly.execute("PRAGMA query_only=ON")
+        observed = readonly.execute(decision.canonical_sql).fetchone()
+    assert observed == (25,)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_catalog_requires_complete_schema_and_a_nonempty_scope(partial: bool) -> None:
+    fixture = FixtureCatalog()
+    snapshot = fixture.state.snapshot
+    assert snapshot is not None
+    metadata = snapshot.metadata.model_copy(update={"partial": partial})
+    fixture.state = fixture.state.model_copy(
+        update={
+            "snapshot": snapshot.model_copy(
+                update={
+                    "metadata": metadata,
+                    "selection": snapshot.selection if partial else (),
+                },
+            )
+        }
+    )
+    decision = SqlGuard(fixture).validate(fixture.source, "SELECT id FROM orders")
+    assert decision.result.reasons == (BlockReason.CATALOG_UNAVAILABLE,)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("QUERYFLOW_TEST_POSTGRES_PORT"),
+    reason="Isolated TLS PostgreSQL fixture",
+)
+def test_canonical_query_on_postgres_tls_fixture() -> None:
+    settings = ProfileSettings(
+        kind=ConnectionKind.POSTGRESQL,
+        name="Fixture",
+        timeout_seconds=8,
+        auth=Authentication.PASSWORD,
+        tls=TlsVerification.FULL,
+        host="localhost",
+        port=int(os.environ["QUERYFLOW_TEST_POSTGRES_PORT"]),
+        database="qf_fixture",
+        username="qf_reader",
+    )
+    target = ProbeInput(settings, password=SecretStr("fixture-reader"))
+    connector = PostgresConnector()
+    metadata = connector.introspect(
+        target, "inventory", Deadline(monotonic() + 8, lambda: False)
+    )
+    fixture = FixtureCatalog(ConnectionKind.POSTGRESQL)
+    assert fixture.state.snapshot is not None
+    fixture.state = fixture.state.model_copy(
+        update={
+            "snapshot": fixture.state.snapshot.model_copy(
+                update={
+                    "metadata": metadata,
+                    "selection": (
+                        CatalogSelection(relation="parent", columns=("id",)),
+                    ),
+                },
+            )
+        }
+    )
+    decision = SqlGuard(fixture).validate(
+        fixture.source, "SELECT COUNT(id) AS count FROM parent"
+    )
+    assert decision.canonical_sql is not None
+    with connector._connection(
+        target, Deadline(monotonic() + 8, lambda: False)
+    ) as connection:
+        with closing(connection.execute("SHOW transaction_read_only")) as state:
+            assert state.fetchone() == ("on",)
+        with closing(connection.execute(decision.canonical_sql)) as rows:
+            assert rows.fetchone() == (0,)
