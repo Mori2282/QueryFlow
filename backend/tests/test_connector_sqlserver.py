@@ -1,0 +1,127 @@
+import sys
+from importlib import import_module
+from time import monotonic
+
+import pytest
+from pydantic import SecretStr
+
+from app.connections.domain import (
+    Authentication,
+    ConnectionKind,
+    ProfileSettings,
+    TlsVerification,
+)
+from app.connectors.domain import (
+    ConnectorRegistry,
+    Deadline,
+    ProbeCode,
+    ProbeFailure,
+    ProbeInput,
+)
+from app.connectors.sqlserver import (
+    DRIVER,
+    SqlServerConnector,
+    connection_string,
+    sqlserver_error,
+)
+
+
+def target(
+    *, named: bool = False, integrated: bool = False, password: str = "fixture;value"
+) -> ProbeInput:
+    return ProbeInput(
+        ProfileSettings(
+            kind=ConnectionKind.SQL_SERVER,
+            auth=Authentication.INTEGRATED if integrated else Authentication.PASSWORD,
+            tls=TlsVerification.FULL,
+            name="Fixture",
+            timeout_seconds=5,
+            host="127.0.0.1",
+            port=None if named else 15433,
+            instance="DEMO" if named else None,
+            database="inventory",
+            username=None if integrated else "reader",
+        ),
+        password=None if integrated else SecretStr(password),
+    )
+
+
+def test_odbc_dsn_uses_explicit_tcp_and_tls_with_source_specific_auth() -> None:
+    named = connection_string(target(named=True, integrated=True))
+    assert r"Server={tcp:127.0.0.1\DEMO}" in named
+    assert "Trusted_Connection={yes}" in named and "PWD=" not in named
+    explicit = connection_string(target())
+    assert "Server={tcp:127.0.0.1,15433}" in explicit
+    assert "PWD={fixture;value}" in explicit
+    assert "Encrypt={yes};TrustServerCertificate={no}" in explicit
+    with pytest.raises(ProbeFailure, match="incompatible"):
+        connection_string(target(password="unrepresentable}value"))
+
+
+@pytest.mark.parametrize(
+    ("state", "message", "code"),
+    [
+        ("IM002", "", ProbeCode.DRIVER_MISSING),
+        ("28000", "login failed", ProbeCode.AUTH_FAILED),
+        ("28000", "cannot open database (4060)", ProbeCode.DATABASE_NOT_FOUND),
+        ("08001", "SSL Provider: certificate not trusted", ProbeCode.TLS_ERROR),
+        ("HYT00", "", ProbeCode.TIMEOUT),
+        ("08001", "", ProbeCode.SERVER_UNAVAILABLE),
+    ],
+)
+def test_odbc_errors_map_without_diagnostics(
+    state: str, message: str, code: ProbeCode
+) -> None:
+    assert sqlserver_error(state, message) is code
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")
+def test_real_odbc_inventories_driver_without_assuming_a_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pyodbc = import_module("pyodbc")
+
+    actual = pyodbc.drivers()
+    if DRIVER in actual:
+        monkeypatch.setattr(pyodbc, "drivers", lambda: [])
+    result = ConnectorRegistry([SqlServerConnector()]).check(
+        target(), Deadline(monotonic() + 2, lambda: False)
+    )
+    assert result.code is ProbeCode.DRIVER_MISSING
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")
+def test_adapter_executes_only_fixed_probe_and_closes_cursor_and_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pyodbc = import_module("pyodbc")
+
+    events: list[str] = []
+
+    class Cursor:
+        def execute(self, query: str) -> None:
+            events.append(query)
+
+        def fetchone(self) -> None:
+            events.append("fetch")
+
+        def close(self) -> None:
+            events.append("cursor closed")
+
+    class Connection:
+        timeout = 0
+
+        def cursor(self) -> Cursor:
+            return Cursor()
+
+        def close(self) -> None:
+            events.append("connection closed")
+
+    monkeypatch.setattr(pyodbc, "pooling", False)
+    monkeypatch.setattr(pyodbc, "drivers", lambda: [DRIVER])
+    monkeypatch.setattr(pyodbc, "connect", lambda *args, **kwargs: Connection())
+    result = ConnectorRegistry([SqlServerConnector()]).check(
+        target(), Deadline(monotonic() + 2, lambda: False)
+    )
+    assert result.code is ProbeCode.OK
+    assert events == ["SELECT 1", "fetch", "cursor closed", "connection closed"]

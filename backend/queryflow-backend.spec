@@ -18,6 +18,7 @@ analysis = Analysis(
     hiddenimports=[
         "sqlalchemy.dialects.sqlite.pysqlite",
         "psycopg_binary",
+        "pyodbc",
         "uvicorn.lifespan.on",
         "uvicorn.loops.asyncio",
         "uvicorn.protocols.http.h11_impl",

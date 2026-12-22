@@ -1,0 +1,142 @@
+import math
+import socket
+import sys
+from contextlib import closing
+from importlib import import_module
+from typing import Protocol, cast
+
+from app.connections.domain import Authentication, ConnectionKind
+from app.connectors.domain import (
+    ConnectorManifest,
+    Deadline,
+    ProbeCode,
+    ProbeFailure,
+    ProbeInput,
+)
+
+DRIVER = "ODBC Driver 18 for SQL Server"
+
+
+class OdbcCursor(Protocol):
+    def execute(self, query: str) -> object: ...
+    def fetchone(self) -> object: ...
+    def close(self) -> None: ...
+
+
+class OdbcConnection(Protocol):
+    timeout: int
+
+    def cursor(self) -> OdbcCursor: ...
+    def close(self) -> None: ...
+
+
+class OdbcDriver(Protocol):
+    Error: type[Exception]
+    pooling: bool
+
+    def drivers(self) -> list[str]: ...
+    def connect(
+        self, parameters: str, *, timeout: int, autocommit: bool
+    ) -> OdbcConnection: ...
+
+
+def odbc_value(value: str) -> str:
+    # Avoid ambiguity at the first closing brace in SQLDriverConnect values.
+    if "}" in value or "\0" in value:
+        raise ProbeFailure(ProbeCode.INCOMPATIBLE)
+    return "{" + value + "}"
+
+
+def connection_string(target: ProbeInput) -> str:
+    settings = target.settings
+    assert settings.host and settings.database
+    host = f"[{settings.host}]" if ":" in settings.host else settings.host
+    endpoint = f"tcp:{host}"
+    if settings.instance:
+        endpoint += f"\\{settings.instance}"
+    else:
+        endpoint += f",{settings.port}"
+    values = [
+        ("Driver", DRIVER),
+        ("Server", endpoint),
+        ("Database", settings.database),
+        ("Encrypt", "yes"),
+        ("TrustServerCertificate", "no"),
+        ("ConnectRetryCount", "0"),
+        ("ApplicationIntent", "ReadOnly"),
+    ]
+    if settings.auth is Authentication.INTEGRATED:
+        values.append(("Trusted_Connection", "yes"))
+    else:
+        if target.password is None:
+            raise ProbeFailure(ProbeCode.PASSWORD_REQUIRED)
+        assert settings.username
+        values.extend(
+            (("UID", settings.username), ("PWD", target.password.get_secret_value()))
+        )
+    return ";".join(f"{key}={odbc_value(value)}" for key, value in values)
+
+
+def sqlserver_error(state: str, message: str) -> ProbeCode:
+    diagnostic = message.casefold()
+    if state in {"IM002", "IM003", "IM014"}:
+        return ProbeCode.DRIVER_MISSING
+    if "(4060)" in diagnostic or state == "3D000":
+        return ProbeCode.DATABASE_NOT_FOUND
+    if "(229)" in diagnostic or state == "42501":
+        return ProbeCode.PERMISSION_DENIED
+    if state == "28000" or "(18456)" in diagnostic:
+        return ProbeCode.AUTH_FAILED
+    if any(
+        signal in diagnostic
+        for signal in ("certificate", "ssl provider", "tls handshake")
+    ):
+        return ProbeCode.TLS_ERROR
+    if state in {"HYT00", "HYT01"}:
+        return ProbeCode.TIMEOUT
+    return ProbeCode.SERVER_UNAVAILABLE
+
+
+class SqlServerConnector:
+    manifest = ConnectorManifest(
+        kind=ConnectionKind.SQL_SERVER,
+        authentication=(Authentication.PASSWORD, Authentication.INTEGRATED),
+        dependencies=("pyodbc", DRIVER),
+    )
+
+    def check(self, target: ProbeInput, deadline: Deadline) -> None:
+        if sys.platform != "win32":
+            raise ProbeFailure(ProbeCode.DRIVER_MISSING)
+        try:
+            pyodbc = cast(OdbcDriver, import_module("pyodbc"))
+        except (ImportError, OSError):
+            raise ProbeFailure(ProbeCode.DRIVER_MISSING) from None
+        try:
+            if DRIVER.casefold() not in {
+                driver.casefold() for driver in pyodbc.drivers()
+            }:
+                raise ProbeFailure(ProbeCode.DRIVER_MISSING)
+            settings = target.settings
+            parameters = connection_string(target)
+            try:
+                socket.getaddrinfo(
+                    settings.host, settings.port or 0, type=socket.SOCK_STREAM
+                )
+            except socket.gaierror:
+                raise ProbeFailure(ProbeCode.DNS_FAILED) from None
+            pyodbc.pooling = False
+            with closing(
+                pyodbc.connect(
+                    parameters,
+                    timeout=max(1, math.ceil(deadline.remaining())),
+                    autocommit=True,
+                )
+            ) as connection:
+                connection.timeout = max(1, math.ceil(deadline.remaining()))
+                with closing(connection.cursor()) as cursor:
+                    cursor.execute("SELECT 1")
+                    cursor.fetchone()
+        except pyodbc.Error as error:
+            deadline.remaining()
+            state = error.args[0] if error.args else ""
+            raise ProbeFailure(sqlserver_error(str(state), str(error))) from None

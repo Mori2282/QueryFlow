@@ -6,7 +6,7 @@
 | [2G.1](2G.1-contract.md) | Контракт и реестр коннекторов |
 | [2G.2](2G.2-sqlite.md) | SQLite с проверкой выбранного файла |
 | [2G.3](2G.3-postgres.md) | PostgreSQL |
-| 2G.4 | Microsoft SQL Server |
+| [2G.4](2G.4-sqlserver.md) | Microsoft SQL Server |
 | 2G.5 | Фоновые проверки и актуальность |
 | 2G.6 | FastAPI и Tauri IPC |
 | 2G.7 | Data Sources |
