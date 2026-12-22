@@ -49,6 +49,7 @@ class ValidationResult(GuardModel):
     profile_revision: int | None
     dialect: ConnectionKind | None
     query_version: str | None
+    canonical_version: str | None
     used_objects: tuple[UsedRelation, ...]
     reasons: tuple[BlockReason, ...]
     warnings: tuple[ValidationWarning, ...]

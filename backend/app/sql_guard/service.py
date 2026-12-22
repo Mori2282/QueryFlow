@@ -19,7 +19,7 @@ from app.sql_guard.grammar import DIALECTS, MAX_SQL_BYTES, parse_sql
 from app.sql_guard.scope import ScopeBinder
 from app.storage import StorageUnavailable
 
-GUARD_REVISION = 2
+GUARD_REVISION = 3
 
 
 class CatalogReader(Protocol):
@@ -105,6 +105,9 @@ class SqlGuard:
             profile_revision=snapshot.profile_revision if snapshot else None,
             dialect=snapshot.dialect if snapshot else None,
             query_version=version,
+            canonical_version=sha256(canonical_sql.encode("utf-8")).hexdigest()
+            if canonical_sql is not None
+            else None,
             used_objects=objects,
             reasons=(reason,) if reason else (),
             warnings=()

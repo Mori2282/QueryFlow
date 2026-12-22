@@ -2,6 +2,7 @@ import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 from uuid import UUID, uuid4
@@ -309,11 +310,70 @@ def test_binding_retains_versions_and_exact_input_version() -> None:
     assert first.result.validation_id != second.result.validation_id
     assert first.result.query_version == second.result.query_version
     assert first.result.query_version != changed.result.query_version
+    assert first.result.canonical_version == changed.result.canonical_version
+    assert (
+        first.result.canonical_version
+        == sha256(first.canonical_sql.encode("utf-8")).hexdigest()
+    )
     assert fixture.state.snapshot is not None
     assert first.result.catalog_version == fixture.state.snapshot.version
     assert first.result.policy_version == fixture.state.snapshot.scope_revision
     assert first.result.profile_revision == 3
     assert first.canonical_sql not in repr(first)
+
+
+@pytest.mark.parametrize("kind", list(ConnectionKind))
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT",
+        "SELECT DISTINCT",
+        "SELECT 1 AS sample,",
+        "SELECT id, FROM orders",
+        "SELECT id,, amount FROM orders",
+        "SELECT ,id FROM orders",
+        "SELECT ABS(1,) AS sample",
+        "SELECT id FROM orders WHERE id IN (1,)",
+        "SELECT id FROM orders WHERE id IN ()",
+        "SELECT id FROM orders GROUP BY",
+        "SELECT id FROM orders ORDER BY id,",
+        "WITH amounts AS (SELECT) SELECT id FROM amounts",
+        "SELECT q.id FROM (SELECT id, FROM orders) AS q",
+        "SELECT id FROM orders UNION ALL SELECT",
+    ],
+)
+def test_guard_rejects_missing_sql_elements(kind: ConnectionKind, sql: str) -> None:
+    fixture = FixtureCatalog(kind)
+    decision = SqlGuard(fixture).validate(fixture.source, sql)
+    assert decision.result.reasons == (BlockReason.INVALID_SQL,)
+    assert decision.result.query_version is None
+    assert decision.result.canonical_version is None
+    assert decision.canonical_sql is None
+
+
+@pytest.mark.parametrize("kind", list(ConnectionKind))
+def test_guard_keeps_valid_sql_lists_and_literal_punctuation(
+    kind: ConnectionKind,
+) -> None:
+    fixture = FixtureCatalog(kind)
+    sql = (
+        "WITH q AS (SELECT id, COALESCE(amount, 0) AS total FROM orders) "
+        "SELECT id, total, 'sales, June' AS label FROM q WHERE id IN (1, 2) "
+        "ORDER BY total, id; -- report"
+    )
+    guard = SqlGuard(fixture)
+    first = guard.validate(fixture.source, sql)
+    assert first.result.status is ValidationStatus.APPROVED
+    assert first.canonical_sql is not None
+    assert (
+        "'sales, June'" in first.canonical_sql
+        and "-- report" not in first.canonical_sql
+    )
+    second = guard.validate(fixture.source, first.canonical_sql)
+    assert second.canonical_sql == first.canonical_sql
+    assert second.result.query_version == first.result.canonical_version
+    assert second.result.canonical_version == first.result.canonical_version
+    assert second.result.used_objects == first.result.used_objects
 
 
 def test_revalidation_fails_when_scope_changes_during_analysis() -> None:
@@ -356,6 +416,10 @@ def test_canonical_query_is_accepted_by_read_only_sqlite(tmp_path: Path) -> None
         fixture.source, "SELECT SUM(amount) AS total FROM orders"
     )
     assert decision.canonical_sql is not None
+    assert (
+        decision.result.canonical_version
+        == sha256(decision.canonical_sql.encode("utf-8")).hexdigest()
+    )
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as readonly:
         readonly.execute("PRAGMA query_only=ON")
         observed = readonly.execute(decision.canonical_sql).fetchone()

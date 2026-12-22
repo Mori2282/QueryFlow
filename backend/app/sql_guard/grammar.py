@@ -1,7 +1,12 @@
 import logging
+from collections.abc import Callable
 
 from sqlglot import Dialect, exp
 from sqlglot.errors import ErrorLevel, ParseError, TokenError
+from sqlglot.parser import Parser
+from sqlglot.parsers.postgres import PostgresParser
+from sqlglot.parsers.sqlite import SQLiteParser
+from sqlglot.parsers.tsql import TSQLParser
 from sqlglot.tokenizer_core import TokenType
 
 from app.connections.domain import ConnectionKind
@@ -19,6 +24,56 @@ DIALECTS = {
     ConnectionKind.SQLITE: "sqlite",
     ConnectionKind.POSTGRESQL: "postgres",
     ConnectionKind.SQL_SERVER: "tsql",
+}
+
+
+class StrictListParser(Parser):
+    def _parse_csv[T](
+        self, parse_method: Callable[[], T | None], sep: TokenType = TokenType.COMMA
+    ) -> list[T]:
+        # SQLGlot 30.41.0 otherwise discards empty items before building the AST.
+        has_item = False
+        called = False
+
+        def parse_item() -> T | None:
+            nonlocal has_item, called
+            item = parse_method()
+            if called and (not has_item or item is None):
+                raise RejectedQuery(BlockReason.INVALID_SQL)
+            called = True
+            has_item = item is not None
+            return item
+
+        return super()._parse_csv(parse_item, sep=sep)
+
+
+class GuardSQLiteParser(StrictListParser, SQLiteParser):
+    pass
+
+
+class GuardPostgresParser(StrictListParser, PostgresParser):
+    pass
+
+
+class GuardTSQLParser(StrictListParser, TSQLParser):
+    pass
+
+
+PARSERS = {
+    ConnectionKind.SQLITE: GuardSQLiteParser,
+    ConnectionKind.POSTGRESQL: GuardPostgresParser,
+    ConnectionKind.SQL_SERVER: GuardTSQLParser,
+}
+
+REQUIRED_ARGS: dict[type[exp.Expr], tuple[str, ...]] = {
+    exp.Select: ("expressions",),
+    exp.With: ("expressions",),
+    exp.Group: ("expressions",),
+    exp.Table: ("this",),
+    exp.TableAlias: ("this",),
+    exp.Alias: ("alias",),
+    exp.Count: ("this",),
+    exp.Coalesce: ("expressions",),
 }
 
 # Exact node types and accepted argument slots. Unlisted modifiers fail closed.
@@ -109,7 +164,12 @@ def parse_sql(sql: str, kind: ConnectionKind) -> exp.Expr:
                     raise RejectedQuery(BlockReason.QUERY_COMPLEXITY)
             elif token.token_type == TokenType.R_PAREN:
                 depth -= 1
-        parsed = dialect.parser(error_level=ErrorLevel.RAISE).parse(tokens, sql)
+        # A comment on the terminator can otherwise produce a second parser node.
+        if tokens and tokens[-1].token_type == TokenType.SEMICOLON:
+            tokens.pop()
+        parsed = PARSERS[kind](dialect=dialect, error_level=ErrorLevel.RAISE).parse(
+            tokens, sql
+        )
     except (TokenError, ParseError, UnicodeError):
         raise RejectedQuery(BlockReason.INVALID_SQL) from None
     except RecursionError:
@@ -149,6 +209,14 @@ def validate_tree(ast: exp.Expr, kind: ConnectionKind) -> None:
             for name, value in node.args.items()
         ):
             raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+        if node.error_messages() or any(
+            not node.args.get(name) for name in REQUIRED_ARGS.get(type(node), ())
+        ):
+            raise RejectedQuery(BlockReason.INVALID_SQL)
+        if isinstance(node, exp.In) and not (
+            node.args.get("query") or node.expressions
+        ):
+            raise RejectedQuery(BlockReason.INVALID_SQL)
         if isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count):
             raise RejectedQuery(BlockReason.WILDCARD_NOT_ALLOWED)
         if (
