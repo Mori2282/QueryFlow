@@ -18,11 +18,24 @@ class RelationKind(StrEnum):
     VIEW = "view"
 
 
+class RelationDependency(StrEnum):
+    STANDALONE = "standalone"
+    INDIRECT = "indirect"
+    UNKNOWN = "unknown"
+
+
+class ColumnOrigin(StrEnum):
+    STORED = "stored"
+    COMPUTED = "computed"
+    UNKNOWN = "unknown"
+
+
 class ColumnMetadata(MetadataModel):
     name: MetadataName
     data_type: str
     nullable: bool
     comment: str | None
+    origin: ColumnOrigin = ColumnOrigin.UNKNOWN
 
 
 class KeyMetadata(MetadataModel):
@@ -50,6 +63,7 @@ class RelationMetadata(MetadataModel):
     unique_keys: tuple[KeyMetadata, ...]
     foreign_keys: tuple[ForeignKeyMetadata, ...]
     indexes: tuple[IndexMetadata, ...]
+    dependency: RelationDependency = RelationDependency.UNKNOWN
 
 
 class SchemaMetadata(MetadataModel):

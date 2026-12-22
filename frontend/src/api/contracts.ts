@@ -74,7 +74,10 @@ export interface ColumnMetadata {
   data_type: string;
   nullable: boolean;
   comment: string | null;
+  origin?: ColumnOrigin;
 }
+
+export type ColumnOrigin = "stored" | "computed" | "unknown";
 
 export type Confidence = "low" | "medium" | "high";
 
@@ -337,6 +340,8 @@ export interface ProfileVersion {
   revision: number;
 }
 
+export type RelationDependency = "standalone" | "indirect" | "unknown";
+
 export type RelationKind = "table" | "view";
 
 export interface RelationMetadata {
@@ -348,6 +353,7 @@ export interface RelationMetadata {
   unique_keys: KeyMetadata[];
   foreign_keys: ForeignKeyMetadata[];
   indexes: IndexMetadata[];
+  dependency?: RelationDependency;
 }
 
 export interface SchemaMetadata {

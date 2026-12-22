@@ -20,6 +20,7 @@ from app.connections.domain import ProfileInput
 from app.connections.repository import ProfileRepository
 from app.connections.service import ConnectionManager
 from app.connectors.domain import IntrospectionResult, ProbeCode, ProbeInput
+from app.connectors.metadata import ColumnOrigin
 from app.main import create_app
 from app.storage import SettingsStore
 
@@ -112,12 +113,33 @@ def test_catalog_cache_scope_and_structure_change(tmp_path: Path) -> None:
         )
 
         with closing(sqlite3.connect(source)) as db:
-            db.execute("ALTER TABLE sample ADD COLUMN status TEXT")
+            # Keep names, declared types and keys unchanged. Only the origin changes.
+            with db:
+                db.execute("DROP TABLE sample")
+                db.execute(
+                    "CREATE TABLE sample (id INTEGER PRIMARY KEY, label TEXT AS ('fixture') STORED)"
+                )
         assert client.post(catalog, json=request).status_code == 202
         changed = finished(client, catalog)
         assert changed.structure_changed and changed.snapshot is not None
         assert (
             changed.snapshot.version != first.version and not changed.snapshot.selection
+        )
+        assert changed.snapshot.scope_revision != saved.scope_revision
+        assert (
+            changed.snapshot.metadata.relations[0].columns[1].origin
+            is ColumnOrigin.COMPUTED
+        )
+        assert (
+            client.put(
+                f"{catalog}/scope",
+                json={
+                    "version": str(saved.version),
+                    "scope_revision": str(saved.scope_revision),
+                    "selection": [],
+                },
+            ).status_code
+            == 409
         )
         assert (
             client.put(

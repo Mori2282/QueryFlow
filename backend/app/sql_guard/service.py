@@ -19,7 +19,7 @@ from app.sql_guard.grammar import DIALECTS, MAX_SQL_BYTES, parse_sql
 from app.sql_guard.scope import ScopeBinder
 from app.storage import StorageUnavailable
 
-GUARD_REVISION = 1
+GUARD_REVISION = 2
 
 
 class CatalogReader(Protocol):

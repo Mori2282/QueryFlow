@@ -19,6 +19,8 @@ from app.connections.domain import (
 from app.connectors.domain import Deadline, ProbeInput
 from app.connectors.metadata import (
     ColumnMetadata,
+    ColumnOrigin,
+    RelationDependency,
     RelationKind,
     RelationMetadata,
     SchemaMetadata,
@@ -78,9 +80,16 @@ class FixtureCatalog:
             name=name,
             kind=kind,
             comment=None,
+            dependency=RelationDependency.STANDALONE
+            if kind is RelationKind.TABLE
+            else RelationDependency.INDIRECT,
             columns=tuple(
                 ColumnMetadata(
-                    name=field, data_type=datatype, nullable=False, comment=None
+                    name=field,
+                    data_type=datatype,
+                    nullable=False,
+                    comment=None,
+                    origin=ColumnOrigin.STORED,
                 )
                 for field in fields
             ),
@@ -421,6 +430,43 @@ def test_canonical_query_on_postgres_tls_fixture() -> None:
         with closing(connection.execute(decision.canonical_sql)) as rows:
             assert rows.fetchone() == (0,)
 
+    shapes = connector.introspect(
+        target, "audit_shapes", Deadline(monotonic() + 8, lambda: False)
+    )
+    snapshot = fixture.state.snapshot
+    assert snapshot is not None
+    fixture.state = fixture.state.model_copy(
+        update={
+            "snapshot": snapshot.model_copy(
+                update={
+                    "metadata": shapes,
+                    "selection": (
+                        CatalogSelection(relation="plain", columns=("id", "derived")),
+                        CatalogSelection(relation="grouped", columns=("id",)),
+                        CatalogSelection(relation="root", columns=("id",)),
+                    ),
+                }
+            )
+        }
+    )
+    guard = SqlGuard(fixture)
+    for relation in ("grouped", "root"):
+        assert guard.validate(
+            fixture.source, f"SELECT id FROM {relation}"
+        ).result.reasons == (BlockReason.RELATION_NOT_ALLOWED,)
+    assert guard.validate(
+        fixture.source, "SELECT derived FROM plain"
+    ).result.reasons == (BlockReason.COLUMN_NOT_ALLOWED,)
+    readable = guard.validate(fixture.source, "SELECT id FROM plain")
+    assert readable.canonical_sql is not None
+    with (
+        connector._connection(
+            target, Deadline(monotonic() + 8, lambda: False)
+        ) as connection,
+        closing(connection.execute(readable.canonical_sql)) as rows,
+    ):
+        assert rows.fetchall() == [(7,)]
+
 
 @pytest.mark.parametrize("kind", list(ConnectionKind))
 @pytest.mark.parametrize(
@@ -494,12 +540,101 @@ def test_audit_changed_snapshot(revision: str) -> None:
     assert decision.canonical_sql is None
 
 
-def test_audit_sqlite_column_metadata_characterization() -> None:
-    # 3.4R observation, not an authorization requirement. No data is inserted.
+@pytest.mark.parametrize("storage", ["VIRTUAL", "STORED"])
+def test_sqlite_computed_column_is_visible_but_blocked(storage: str) -> None:
     with closing(sqlite3.connect(":memory:")) as db:
-        db.execute("CREATE TABLE plain (id INTEGER, n INTEGER)")
-        db.execute("CREATE TABLE derived (id INTEGER, n INTEGER AS (1) VIRTUAL)")
-        plain, truncated = SqliteConnector._describe(db, "plain", "table", False)
-        derived, partial = SqliteConnector._describe(db, "derived", "table", False)
-        assert not truncated and not partial
-        assert plain.columns == derived.columns
+        db.execute(f"CREATE TABLE sample (id INTEGER, n INTEGER AS (1) {storage})")
+        db.execute("INSERT INTO sample (id) VALUES (7)")
+        sample, partial = SqliteConnector._describe(db, "sample", "table", False)
+        assert not partial
+        assert [column.origin for column in sample.columns] == [
+            ColumnOrigin.STORED,
+            ColumnOrigin.COMPUTED,
+        ]
+        fixture = FixtureCatalog()
+        snapshot = fixture.state.snapshot
+        assert snapshot is not None
+        fixture.state = fixture.state.model_copy(
+            update={
+                "snapshot": snapshot.model_copy(
+                    update={
+                        "metadata": snapshot.metadata.model_copy(
+                            update={"relations": (sample,)}
+                        ),
+                        "selection": (
+                            CatalogSelection(relation="sample", columns=("id", "n")),
+                        ),
+                    },
+                )
+            }
+        )
+        db.execute("PRAGMA query_only=ON")
+        guard = SqlGuard(fixture)
+        denied = guard.validate(fixture.source, "SELECT n FROM sample")
+        assert denied.result.reasons == (BlockReason.COLUMN_NOT_ALLOWED,)
+        assert denied.canonical_sql is None
+        readable = guard.validate(fixture.source, "SELECT id FROM sample")
+        assert readable.canonical_sql is not None
+        with closing(db.execute(readable.canonical_sql)) as rows:
+            assert rows.fetchall() == [(7,)]
+
+
+@pytest.mark.parametrize("kind", list(ConnectionKind))
+@pytest.mark.parametrize(
+    ("dependency", "origin", "reason"),
+    [
+        (
+            RelationDependency.UNKNOWN,
+            ColumnOrigin.STORED,
+            BlockReason.RELATION_NOT_ALLOWED,
+        ),
+        (
+            RelationDependency.INDIRECT,
+            ColumnOrigin.STORED,
+            BlockReason.RELATION_NOT_ALLOWED,
+        ),
+        (
+            RelationDependency.STANDALONE,
+            ColumnOrigin.UNKNOWN,
+            BlockReason.COLUMN_NOT_ALLOWED,
+        ),
+        (
+            RelationDependency.STANDALONE,
+            ColumnOrigin.COMPUTED,
+            BlockReason.COLUMN_NOT_ALLOWED,
+        ),
+    ],
+)
+def test_guard_denies_unverified_dependencies(
+    kind: ConnectionKind,
+    dependency: RelationDependency,
+    origin: ColumnOrigin,
+    reason: BlockReason,
+) -> None:
+    fixture = FixtureCatalog(kind)
+    snapshot = fixture.state.snapshot
+    assert snapshot is not None
+    orders = snapshot.metadata.relations[0]
+    changed = orders.model_copy(
+        update={
+            "dependency": dependency,
+            "columns": (
+                orders.columns[0].model_copy(update={"origin": origin}),
+                *orders.columns[1:],
+            ),
+        }
+    )
+    fixture.state = fixture.state.model_copy(
+        update={
+            "snapshot": snapshot.model_copy(
+                update={
+                    "metadata": snapshot.metadata.model_copy(
+                        update={"relations": (changed,)}
+                    )
+                },
+            )
+        }
+    )
+    decision = SqlGuard(fixture).validate(fixture.source, "SELECT id FROM orders")
+    assert decision.result.reasons == (reason,)
+    assert decision.canonical_sql is None

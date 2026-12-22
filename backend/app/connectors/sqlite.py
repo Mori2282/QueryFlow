@@ -17,9 +17,11 @@ from app.connectors.metadata import (
     MAX_FIELDS,
     MAX_OBJECTS,
     ColumnMetadata,
+    ColumnOrigin,
     ForeignKeyMetadata,
     IndexMetadata,
     KeyMetadata,
+    RelationDependency,
     RelationKind,
     RelationMetadata,
     SchemaMetadata,
@@ -28,6 +30,12 @@ from app.connectors.metadata import (
 from app.discovery.domain import SourceType
 from app.discovery.file_sources import recognized
 from app.discovery.local_files import LocalFiles, UnsafeLocalPath, file_identity
+
+COLUMN_ORIGINS = {
+    0: ColumnOrigin.STORED,
+    2: ColumnOrigin.COMPUTED,
+    3: ColumnOrigin.COMPUTED,
+}
 
 
 class SqliteConnector:
@@ -127,6 +135,7 @@ class SqliteConnector:
                     or (rowid_alias and order and datatype.upper() == "INTEGER")
                 ),
                 comment=None,
+                origin=COLUMN_ORIGINS.get(hidden, ColumnOrigin.UNKNOWN),
             )
             for _, column, datatype, not_null, _, order, hidden in fields
             if hidden != 1
@@ -177,6 +186,9 @@ class SqliteConnector:
             unique_keys=tuple(keys),
             foreign_keys=links,
             indexes=tuple(indexes),
+            dependency=RelationDependency.STANDALONE
+            if kind == "table"
+            else RelationDependency.INDIRECT,
         ), partial
 
     @contextmanager

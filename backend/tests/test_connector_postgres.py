@@ -13,6 +13,7 @@ from app.connections.domain import (
     TlsVerification,
 )
 from app.connectors.domain import ConnectorRegistry, Deadline, ProbeCode, ProbeInput
+from app.connectors.metadata import ColumnOrigin, RelationDependency
 from app.connectors.postgres import PostgresConnector, postgres_error
 from app.connectors.worker import run_introspection
 
@@ -129,11 +130,16 @@ def test_introspection_respects_postgres_select_and_schema_permissions() -> None
         is ProbeCode.PERMISSION_DENIED
     )
 
-    # 3.4R characterization only. Replace with explicit eligibility checks
-    # once the catalog distinguishes partitioned parents from plain tables.
     shapes = run_introspection(target, "audit_shapes", Event())
     assert shapes.code is ProbeCode.OK
     assert shapes.metadata is not None and not shapes.metadata.partial
     tables = {row.name: row for row in shapes.metadata.relations}
-    assert set(tables) == {"plain", "grouped", "segment"}
-    assert tables["plain"] == tables["grouped"].model_copy(update={"name": "plain"})
+    assert set(tables) == {"plain", "grouped", "segment", "root"}
+    assert tables["plain"].dependency is RelationDependency.STANDALONE
+    assert tables["segment"].dependency is RelationDependency.STANDALONE
+    assert tables["grouped"].dependency is RelationDependency.INDIRECT
+    assert tables["root"].dependency is RelationDependency.INDIRECT
+    assert [column.origin for column in tables["plain"].columns] == [
+        ColumnOrigin.STORED,
+        ColumnOrigin.COMPUTED,
+    ]

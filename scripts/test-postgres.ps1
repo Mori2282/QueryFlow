@@ -73,13 +73,16 @@ try {
     ))
     Invoke-Checked $psql ($params + @('-d', 'qf_fixture', '-c', @'
 CREATE SCHEMA inventory;
+CREATE SCHEMA restricted;
 CREATE SCHEMA audit_shapes;
-CREATE TABLE audit_shapes.plain (id INTEGER);
+CREATE TABLE audit_shapes.plain (id INTEGER, derived INTEGER GENERATED ALWAYS AS (id + 1) STORED);
 CREATE TABLE audit_shapes.grouped (id INTEGER) PARTITION BY RANGE (id);
 CREATE TABLE audit_shapes.segment PARTITION OF audit_shapes.grouped DEFAULT;
+CREATE TABLE audit_shapes.root (id INTEGER);
+CREATE TABLE restricted.branch () INHERITS (audit_shapes.root);
+INSERT INTO audit_shapes.plain (id) VALUES (7);
 GRANT USAGE ON SCHEMA audit_shapes TO qf_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA audit_shapes TO qf_reader;
-CREATE SCHEMA restricted;
 CREATE TABLE inventory.parent (id INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);
 CREATE TABLE inventory.child (id INTEGER, parent_id INTEGER REFERENCES inventory.parent(id), private TEXT);
 CREATE INDEX child_parent ON inventory.child (parent_id);

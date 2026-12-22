@@ -3,13 +3,10 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread;
 
-fn server(
-    status: &'static str,
-    body: &'static str,
-    delay: Duration,
-) -> (u16, thread::JoinHandle<String>) {
+fn server(status: &'static str, body: &str, delay: Duration) -> (u16, thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let body = body.to_owned();
     let worker = thread::spawn(move || {
         let (mut socket, _) = listener.accept().unwrap();
         socket
@@ -126,6 +123,43 @@ fn schema_catalog_uses_an_authorized_fixed_route() {
     )));
     assert!(request.contains("authorization: bearer test-token"));
     assert!(!request.contains("origin:"));
+}
+
+#[test]
+fn schema_catalog_transports_dependency_metadata() {
+    let id = Uuid::new_v4();
+    let response = serde_json::json!({
+        "operation_id": Uuid::new_v4(), "status": "ready", "structure_changed": true,
+        "snapshot": {
+            "source_id": id, "profile_revision": 1, "dialect": "postgresql",
+            "version": Uuid::new_v4(), "scope_revision": Uuid::new_v4(),
+            "refreshed_at": "2026-01-01T00:00:00Z", "selection": [],
+            "metadata": {
+                "database": "fixture", "schemas": ["sales"], "schema_name": "sales",
+                "partial": false, "relations": [{
+                    "name": "orders", "kind": "table", "comment": null,
+                    "dependency": "standalone", "primary_key": null,
+                    "unique_keys": [], "foreign_keys": [], "indexes": [],
+                    "columns": [{
+                        "name": "total", "data_type": "integer", "nullable": false,
+                        "comment": null, "origin": "computed"
+                    }]
+                }]
+            }
+        }
+    });
+    let (port, worker) = server("200 OK", &response.to_string(), Duration::ZERO);
+    let catalog = BackendClient::new(port, "test-token")
+        .unwrap()
+        .catalog(id)
+        .unwrap()
+        .unwrap();
+    worker.join().unwrap();
+    let encoded = serde_json::to_value(catalog).unwrap();
+    assert_eq!(
+        encoded["snapshot"]["metadata"]["relations"],
+        response["snapshot"]["metadata"]["relations"],
+    );
 }
 
 #[test]

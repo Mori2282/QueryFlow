@@ -116,10 +116,14 @@ def test_sqlserver_introspects_selected_schema_and_keeps_partial_results(
     expected: dict[tuple[str, tuple[object, ...]], Rows] = {
         (queries.schemas, ()): [("sales",)],
         (queries.relations, ("sales",)): [
-            (1, "orders", "table", "Synthetic"),
-            (2, "gone", "table", None),
+            (1, "orders", "table", "Synthetic", "standalone"),
+            (2, "gone", "table", None, "unknown"),
         ],
-        (queries.columns, (1,)): [("id", "int", False, None)],
+        (queries.columns, (1,)): [
+            ("id", "int", False, None, "stored"),
+            ("derived", "int", False, None, "computed"),
+            ("pending", "int", True, None, "unknown"),
+        ],
         (queries.indexes, (1,)): [("PK_orders", True, True, False, False, "id")],
         (queries.foreign_keys, (1, "sales")): [],
     }
@@ -159,6 +163,12 @@ def test_sqlserver_introspects_selected_schema_and_keeps_partial_results(
     (orders,) = result.metadata.relations
     assert orders.primary_key and orders.primary_key.columns == ("id",)
     assert orders.comment == "Synthetic"
+    assert orders.dependency == "standalone"
+    assert [column.origin for column in orders.columns] == [
+        "stored",
+        "computed",
+        "unknown",
+    ]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")

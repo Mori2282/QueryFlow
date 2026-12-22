@@ -66,8 +66,15 @@ class PostgresConnector:
         self, target: ProbeInput, schema: str | None, deadline: Deadline
     ) -> SchemaMetadata:
         assert target.settings.database is not None
-        with self._connection(target, deadline) as connection:
+        with self._connection(target, deadline) as connection, connection.transaction():
             from psycopg import Error
+
+            with closing(
+                connection.execute(
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+                )
+            ):
+                pass
 
             def read(query: str, values: tuple[object, ...]) -> Rows:
                 try:

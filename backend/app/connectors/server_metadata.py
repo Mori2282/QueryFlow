@@ -8,9 +8,11 @@ from app.connectors.metadata import (
     MAX_FIELDS,
     MAX_OBJECTS,
     ColumnMetadata,
+    ColumnOrigin,
     ForeignKeyMetadata,
     IndexMetadata,
     KeyMetadata,
+    RelationDependency,
     RelationKind,
     RelationMetadata,
     SchemaMetadata,
@@ -56,7 +58,7 @@ def read_metadata(
     if schema is not None:
         if schema not in schemas:
             raise ProbeFailure(ProbeCode.PERMISSION_DENIED)
-        for relation_id, name, kind, comment in bounded(
+        for relation_id, name, kind, comment, dependency in bounded(
             queries.relations, (schema,), MAX_OBJECTS
         ):
             try:
@@ -67,8 +69,9 @@ def read_metadata(
                         data_type=datatype,
                         nullable=bool(nullable),
                         comment=description,
+                        origin=ColumnOrigin(origin),
                     )
-                    for column, datatype, nullable, description in bounded(
+                    for column, datatype, nullable, description, origin in bounded(
                         queries.columns,
                         args,
                         MAX_FIELDS,
@@ -135,6 +138,7 @@ def read_metadata(
                         unique_keys=tuple(unique_keys),
                         foreign_keys=tuple(foreign),
                         indexes=tuple(indexes),
+                        dependency=RelationDependency(dependency),
                     )
                 )
             except ProbeFailure as failure:
@@ -163,7 +167,11 @@ POSTGRES_METADATA = CatalogQueries(
     relations="""
         SELECT c.oid, c.relname,
                CASE WHEN c.relkind IN ('v', 'm') THEN 'view' ELSE 'table' END,
-               left(pg_catalog.obj_description(c.oid, 'pg_class'), 512)
+               left(pg_catalog.obj_description(c.oid, 'pg_class'), 512),
+               CASE WHEN c.relkind IN ('p', 'v', 'm') OR EXISTS (
+                   SELECT 1 FROM pg_catalog.pg_inherits i WHERE i.inhparent = c.oid
+               ) THEN 'indirect'
+               WHEN c.relkind = 'r' THEN 'standalone' ELSE 'unknown' END
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = %s AND c.relkind IN ('r', 'p', 'v', 'm')
@@ -173,7 +181,9 @@ POSTGRES_METADATA = CatalogQueries(
     """,
     columns="""
         SELECT attname, left(pg_catalog.format_type(atttypid, atttypmod), 256), NOT attnotnull,
-               left(pg_catalog.col_description(attrelid, attnum), 512)
+               left(pg_catalog.col_description(attrelid, attnum), 512),
+               CASE attgenerated WHEN '' THEN 'stored' WHEN 's' THEN 'computed'
+                    WHEN 'v' THEN 'computed' ELSE 'unknown' END
         FROM pg_catalog.pg_attribute
         WHERE attrelid = %s AND attnum > 0 AND NOT attisdropped
           AND pg_catalog.has_column_privilege(attrelid, attnum, 'SELECT')
@@ -218,7 +228,9 @@ SQLSERVER_METADATA = CatalogQueries(
     relations="""
         SELECT TOP (65) o.object_id, o.name,
                CASE WHEN o.type = 'V' THEN 'view' ELSE 'table' END,
-               CONVERT(nvarchar(512), ep.value)
+               CONVERT(nvarchar(512), ep.value),
+               CASE o.type WHEN 'U' THEN 'standalone'
+                    WHEN 'V' THEN 'indirect' ELSE 'unknown' END
         FROM sys.objects o JOIN sys.schemas s ON o.schema_id = s.schema_id
         LEFT JOIN sys.extended_properties ep ON ep.class = 1 AND ep.major_id = o.object_id
                       AND ep.minor_id = 0 AND ep.name = 'MS_Description'
@@ -228,7 +240,9 @@ SQLSERVER_METADATA = CatalogQueries(
     """,
     columns="""
         SELECT TOP (129) c.name, t.name, c.is_nullable,
-               CONVERT(nvarchar(512), ep.value)
+               CONVERT(nvarchar(512), ep.value),
+               CASE c.is_computed WHEN 0 THEN 'stored'
+                    WHEN 1 THEN 'computed' ELSE 'unknown' END
         FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
         JOIN sys.objects o ON o.object_id = c.object_id
         JOIN sys.schemas s ON s.schema_id = o.schema_id

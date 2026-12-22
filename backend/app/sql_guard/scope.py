@@ -6,7 +6,7 @@ from sqlglot import exp
 
 from app.catalog import CatalogSnapshot
 from app.connections.domain import ConnectionKind
-from app.connectors.metadata import RelationKind
+from app.connectors.metadata import ColumnOrigin, RelationDependency, RelationKind
 from app.sql_guard.contracts import BlockReason, RejectedQuery, UsedRelation
 
 ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
@@ -180,6 +180,7 @@ class ScopeBinder:
         table = self.tables.get(self._key(name))
         if (
             table is None
+            or table.dependency is not RelationDependency.STANDALONE
             or not self.allowed.get(table.name)
             or (
                 self.kind is ConnectionKind.SQLITE
@@ -192,6 +193,7 @@ class ScopeBinder:
             column.name
             for column in table.columns
             if column.name in self.allowed[table.name]
+            and column.origin is ColumnOrigin.STORED
             and (
                 allowed_types is None
                 or re.sub(r"\([0-9 ,]+\)", "", column.data_type).strip()

@@ -120,6 +120,22 @@ pub(crate) struct ColumnMetadata {
     pub(crate) data_type: String,
     pub(crate) nullable: bool,
     pub(crate) comment: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(crate) origin: Option<ColumnOrigin>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ColumnOrigin {
+    #[serde(rename = "stored")]
+    Stored,
+    #[serde(rename = "computed")]
+    Computed,
+    #[serde(rename = "unknown")]
+    Unknown,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -586,6 +602,16 @@ pub(crate) struct ProfileVersion {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum RelationDependency {
+    #[serde(rename = "standalone")]
+    Standalone,
+    #[serde(rename = "indirect")]
+    Indirect,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) enum RelationKind {
     #[serde(rename = "table")]
     Table,
@@ -604,6 +630,12 @@ pub(crate) struct RelationMetadata {
     pub(crate) unique_keys: Vec<KeyMetadata>,
     pub(crate) foreign_keys: Vec<ForeignKeyMetadata>,
     pub(crate) indexes: Vec<IndexMetadata>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(crate) dependency: Option<RelationDependency>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
