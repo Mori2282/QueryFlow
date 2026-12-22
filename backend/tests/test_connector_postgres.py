@@ -1,5 +1,6 @@
 import os
 import socket
+from threading import Event
 from time import monotonic
 
 import pytest
@@ -13,6 +14,7 @@ from app.connections.domain import (
 )
 from app.connectors.domain import ConnectorRegistry, Deadline, ProbeCode, ProbeInput
 from app.connectors.postgres import PostgresConnector, postgres_error
+from app.connectors.worker import run_introspection
 
 
 def check(
@@ -84,3 +86,45 @@ def test_postgres_with_a_real_isolated_tls_server() -> None:
     assert check(port, database="qf_denied") is ProbeCode.PERMISSION_DENIED
     assert check(port, host="127.0.0.1") is ProbeCode.TLS_ERROR
     assert check(port, host="127.0.0.1", tls=TlsVerification.CA) is ProbeCode.OK
+
+
+@pytest.mark.skipif(
+    not os.environ.get("QUERYFLOW_TEST_POSTGRES_PORT"),
+    reason="Isolated TLS PostgreSQL fixture",
+)
+def test_introspection_respects_postgres_select_and_schema_permissions() -> None:
+    target = ProbeInput(
+        ProfileSettings(
+            kind=ConnectionKind.POSTGRESQL,
+            name="Fixture",
+            timeout_seconds=8,
+            auth=Authentication.PASSWORD,
+            tls=TlsVerification.FULL,
+            host="localhost",
+            port=int(os.environ["QUERYFLOW_TEST_POSTGRES_PORT"]),
+            database="qf_fixture",
+            username="qf_reader",
+        ),
+        password=SecretStr("fixture-reader"),
+    )
+    schemas = run_introspection(target, None, Event())
+    assert schemas.metadata is not None and not schemas.metadata.relations
+    assert (
+        "inventory" in schemas.metadata.schemas
+        and "restricted" not in schemas.metadata.schemas
+    )
+    result = run_introspection(target, "inventory", Event())
+    assert result.code is ProbeCode.OK
+    assert result.metadata is not None and not result.metadata.partial
+    relations = {row.name: row for row in result.metadata.relations}
+    assert set(relations) == {"parent", "child", "child_view"}
+    assert relations["child_view"].kind == "view"
+    assert {column.name for column in relations["child"].columns} == {"id", "parent_id"}
+    assert relations["child"].foreign_keys[0].target == "parent"
+    assert relations["child"].indexes[0].columns == ("parent_id",)
+    assert relations["parent"].columns[1].comment == "Synthetic label"
+    assert relations["parent"].unique_keys[0].columns == ("label",)
+    assert (
+        run_introspection(target, "restricted", Event()).code
+        is ProbeCode.PERMISSION_DENIED
+    )

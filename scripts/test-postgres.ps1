@@ -71,6 +71,20 @@ try {
         '-c', 'CREATE DATABASE qf_denied',
         '-c', 'REVOKE CONNECT ON DATABASE qf_denied FROM PUBLIC'
     ))
+    Invoke-Checked $psql ($params + @('-d', 'qf_fixture', '-c', @'
+CREATE SCHEMA inventory;
+CREATE SCHEMA restricted;
+CREATE TABLE inventory.parent (id INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);
+CREATE TABLE inventory.child (id INTEGER, parent_id INTEGER REFERENCES inventory.parent(id), private TEXT);
+CREATE INDEX child_parent ON inventory.child (parent_id);
+CREATE VIEW inventory.child_view AS SELECT id FROM inventory.child;
+CREATE TABLE inventory.invisible (id INTEGER);
+CREATE TABLE restricted.secret (id INTEGER);
+COMMENT ON COLUMN inventory.parent.label IS 'Synthetic label';
+GRANT USAGE ON SCHEMA inventory TO qf_reader;
+GRANT SELECT ON inventory.parent, inventory.child_view TO qf_reader;
+GRANT SELECT (id, parent_id) ON inventory.child TO qf_reader;
+'@))
     $env:QUERYFLOW_TEST_POSTGRES_PORT = "$port"
     Push-Location (Join-Path $root 'backend')
     try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py') }

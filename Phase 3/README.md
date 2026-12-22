@@ -3,7 +3,7 @@
 | Точка | Результат |
 |---|---|
 | [3.0](3.0-audit.md) | Исходное состояние, границы и ограничения |
-| 3.1 | Интроспекция SQLite, PostgreSQL и SQL Server |
+| [3.1](3.1-introspection.md) | Интроспекция SQLite, PostgreSQL и SQL Server |
 | 3.2 | Каталог структуры и разрешённая область QueryFlow |
 | 3.3 | Нативный Schema Explorer |
 

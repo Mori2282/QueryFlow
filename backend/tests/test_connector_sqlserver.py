@@ -20,6 +20,7 @@ from app.connectors.domain import (
     ProbeFailure,
     ProbeInput,
 )
+from app.connectors.server_metadata import SQLSERVER_METADATA, Rows
 from app.connectors.sqlserver import (
     DRIVER,
     SqlServerConnector,
@@ -104,6 +105,60 @@ def test_real_odbc_reports_an_unavailable_loopback_server() -> None:
         )
         result = run_probe(ProbeInput(target_settings), Event())
     assert result.code in {ProbeCode.TIMEOUT, ProbeCode.SERVER_UNAVAILABLE}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")
+def test_sqlserver_introspects_selected_schema_and_keeps_partial_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driver = import_module("pyodbc")
+    queries = SQLSERVER_METADATA
+    expected: dict[tuple[str, tuple[object, ...]], Rows] = {
+        (queries.schemas, ()): [("sales",)],
+        (queries.relations, ("sales",)): [
+            (1, "orders", "table", "Synthetic"),
+            (2, "gone", "table", None),
+        ],
+        (queries.columns, (1,)): [("id", "int", False, None)],
+        (queries.indexes, (1,)): [("PK_orders", True, True, False, False, "id")],
+        (queries.foreign_keys, (1, "sales")): [],
+    }
+
+    class Cursor:
+        rows: Rows
+
+        def execute(self, query: str, *parameters: object) -> None:
+            if (query, parameters) == (queries.columns, (2,)):
+                raise driver.Error("42501", "synthetic permission failure")
+            self.rows = expected[query, parameters]
+
+        def fetchall(self) -> Rows:
+            return self.rows
+
+        def close(self) -> None:
+            pass
+
+    class Connection:
+        timeout = 0
+
+        def cursor(self) -> Cursor:
+            return Cursor()
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(driver, "pooling", False)
+    monkeypatch.setattr(driver, "drivers", lambda: [DRIVER])
+    monkeypatch.setattr(driver, "connect", lambda *args, **kwargs: Connection())
+    target_registry = ConnectorRegistry([SqlServerConnector()])
+    result = target_registry.introspect(
+        target(integrated=True), "sales", Deadline(monotonic() + 2, lambda: False)
+    )
+    assert result.code is ProbeCode.OK
+    assert result.metadata is not None and result.metadata.partial
+    (orders,) = result.metadata.relations
+    assert orders.primary_key and orders.primary_key.columns == ("id",)
+    assert orders.comment == "Synthetic"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows ODBC")

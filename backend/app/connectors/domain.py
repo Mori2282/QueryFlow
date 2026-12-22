@@ -8,6 +8,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, SecretStr
 
 from app.connections.domain import Authentication, ConnectionKind, ProfileSettings
+from app.connectors.metadata import SchemaMetadata
 
 
 class ProbeCode(StrEnum):
@@ -37,6 +38,10 @@ class ProbeResult(BaseModel):
 
     code: ProbeCode
     elapsed_ms: int
+
+
+class IntrospectionResult(ProbeResult):
+    metadata: SchemaMetadata | None
 
 
 class ConnectorManifest(BaseModel):
@@ -85,6 +90,10 @@ class DataSourceConnector(Protocol):
         """Check access using fixed read-only operations and release owned resources."""
         ...
 
+    def introspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> SchemaMetadata: ...
+
 
 class ConnectorRegistry:
     def __init__(self, connectors: Iterable[DataSourceConnector]) -> None:
@@ -95,16 +104,38 @@ class ConnectorRegistry:
                 raise ValueError(f"Duplicate connector: {kind}")
             self._by_kind[kind] = connector
 
+    def _connector(self, target: ProbeInput) -> DataSourceConnector:
+        connector = self._by_kind.get(target.settings.kind)
+        if connector is None:
+            raise ProbeFailure(ProbeCode.DRIVER_MISSING)
+        if target.settings.auth not in connector.manifest.authentication:
+            raise ProbeFailure(ProbeCode.INCOMPATIBLE)
+        return connector
+
+    def introspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> IntrospectionResult:
+        start = monotonic()
+        metadata = None
+        try:
+            deadline.remaining()
+            structure = self._connector(target).introspect(target, schema, deadline)
+            deadline.remaining()
+            metadata = structure
+            code = ProbeCode.OK
+        except ProbeFailure as failure:
+            code = failure.code
+        except Exception:
+            code = ProbeCode.INTERNAL_ERROR
+        return IntrospectionResult(
+            code=code, elapsed_ms=int((monotonic() - start) * 1000), metadata=metadata
+        )
+
     def check(self, target: ProbeInput, deadline: Deadline) -> ProbeResult:
         start = monotonic()
         try:
             deadline.remaining()
-            connector = self._by_kind.get(target.settings.kind)
-            if connector is None:
-                raise ProbeFailure(ProbeCode.DRIVER_MISSING)
-            if target.settings.auth not in connector.manifest.authentication:
-                raise ProbeFailure(ProbeCode.INCOMPATIBLE)
-            connector.check(target, deadline)
+            self._connector(target).check(target, deadline)
             deadline.remaining()
             code = ProbeCode.OK
         except ProbeFailure as failure:

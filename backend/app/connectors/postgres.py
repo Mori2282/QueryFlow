@@ -1,6 +1,8 @@
 import math
 import socket
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from typing import TYPE_CHECKING, Any
 
 from app.connections.domain import Authentication, ConnectionKind, TlsVerification
 from app.connectors.domain import (
@@ -10,6 +12,11 @@ from app.connectors.domain import (
     ProbeFailure,
     ProbeInput,
 )
+from app.connectors.metadata import SchemaMetadata
+from app.connectors.server_metadata import POSTGRES_METADATA, Rows, read_metadata
+
+if TYPE_CHECKING:
+    from psycopg import Connection
 
 PG_CODES = {
     "28P01": ProbeCode.AUTH_FAILED,
@@ -49,6 +56,39 @@ class PostgresConnector:
     )
 
     def check(self, target: ProbeInput, deadline: Deadline) -> None:
+        with (
+            self._connection(target, deadline) as connection,
+            closing(connection.execute("SELECT 1")) as cursor,
+        ):
+            cursor.fetchone()
+
+    def introspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> SchemaMetadata:
+        assert target.settings.database is not None
+        with self._connection(target, deadline) as connection:
+            from psycopg import Error
+
+            def read(query: str, values: tuple[object, ...]) -> Rows:
+                try:
+                    with closing(connection.execute(query, values)) as cursor:
+                        return cursor.fetchall()
+                except Error as error:
+                    if (
+                        postgres_error(error.sqlstate, str(error))
+                        is ProbeCode.PERMISSION_DENIED
+                    ):
+                        raise ProbeFailure(ProbeCode.PERMISSION_DENIED) from None
+                    raise
+
+            return read_metadata(
+                read, POSTGRES_METADATA, target.settings.database, schema, deadline
+            )
+
+    @contextmanager
+    def _connection(
+        self, target: ProbeInput, deadline: Deadline
+    ) -> Iterator["Connection[tuple[Any, ...]]"]:
         try:
             import psycopg
         except (ImportError, OSError):
@@ -89,12 +129,14 @@ class PostgresConnector:
                     gssencmode="disable",
                     require_auth="scram-sha-256,md5,password",
                     connect_timeout=max(2, math.ceil(timeout)),
-                    options=f"-c default_transaction_read_only=on -c statement_timeout={max(1, int(timeout * 1000))}",
+                    options=(
+                        "-c default_transaction_read_only=on -c search_path=pg_catalog "
+                        f"-c statement_timeout={max(1, int(timeout * 1000))}"
+                    ),
                     autocommit=True,
                 )
             ) as connection:
-                with closing(connection.execute("SELECT 1")) as cursor:
-                    cursor.fetchone()
+                yield connection
         except psycopg.Error as error:
             deadline.remaining()
             raise ProbeFailure(postgres_error(error.sqlstate, str(error))) from None

@@ -15,6 +15,7 @@ from app.connectors.domain import (
     ProbeCode,
     ProbeInput,
 )
+from app.connectors.metadata import SchemaMetadata
 
 TARGET = ProbeInput(
     ProfileSettings(
@@ -45,6 +46,18 @@ class Connector:
                 raise RuntimeError("internal-driver-value")
         finally:
             self.closed = True
+
+    def introspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> SchemaMetadata:
+        self.check(target, deadline)
+        return SchemaMetadata(
+            database="main",
+            schema_name=schema,
+            schemas=("main",),
+            relations=(),
+            partial=False,
+        )
 
 
 def test_registry_closes_and_redacts_a_failed_probe() -> None:

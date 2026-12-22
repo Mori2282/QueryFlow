@@ -1,7 +1,9 @@
 import os
 import sqlite3
 import sys
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from typing import Any
 
 from app.connections.domain import Authentication, ConnectionKind
 from app.connectors.domain import (
@@ -10,6 +12,18 @@ from app.connectors.domain import (
     ProbeCode,
     ProbeFailure,
     ProbeInput,
+)
+from app.connectors.metadata import (
+    MAX_FIELDS,
+    MAX_OBJECTS,
+    ColumnMetadata,
+    ForeignKeyMetadata,
+    IndexMetadata,
+    KeyMetadata,
+    RelationKind,
+    RelationMetadata,
+    SchemaMetadata,
+    visible_relationships,
 )
 from app.discovery.domain import SourceType
 from app.discovery.file_sources import recognized
@@ -24,6 +38,151 @@ class SqliteConnector:
     )
 
     def check(self, target: ProbeInput, deadline: Deadline) -> None:
+        with (
+            self._connection(target, deadline) as connection,
+            closing(
+                connection.execute("SELECT name FROM sqlite_schema LIMIT 1")
+            ) as cursor,
+        ):
+            cursor.fetchone()
+
+    def introspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> SchemaMetadata:
+        if schema not in {None, "main"}:
+            raise ProbeFailure(ProbeCode.PERMISSION_DENIED)
+        relations: list[RelationMetadata] = []
+        partial = False
+        with self._connection(target, deadline, metadata=True) as connection:
+            if schema is not None:
+                with closing(connection.execute("PRAGMA main.table_list")) as cursor:
+                    for _, name, kind, _, without_rowid, strict in cursor:
+                        deadline.remaining()
+                        if kind not in {"table", "view"} or name.startswith("sqlite_"):
+                            continue
+                        if len(relations) >= MAX_OBJECTS:
+                            partial = True
+                            break
+                        try:
+                            relation, limited = self._describe(
+                                connection, name, kind, bool(without_rowid or strict)
+                            )
+                        except (sqlite3.OperationalError, ValueError):
+                            deadline.remaining()
+                            partial = True
+                            continue
+                        relations.append(relation)
+                        partial = partial or limited
+        return visible_relationships(
+            SchemaMetadata(
+                database="main",
+                schemas=("main",),
+                schema_name=schema,
+                relations=tuple(sorted(relations, key=lambda relation: relation.name)),
+                partial=partial,
+            )
+        )
+
+    @staticmethod
+    def _describe(
+        connection: sqlite3.Connection, name: str, kind: str, strict: bool
+    ) -> tuple[RelationMetadata, bool]:
+        partial = False
+
+        def pragma(
+            operation: str, subject: str, *, complete: bool = False
+        ) -> list[tuple[Any, ...]]:
+            nonlocal partial
+            quoted = "'" + subject.replace("'", "''") + "'"
+            with closing(
+                connection.execute(f"PRAGMA main.{operation}({quoted})")
+            ) as cursor:
+                rows = cursor.fetchmany(MAX_FIELDS + 1)
+            if len(rows) > MAX_FIELDS:
+                partial = True
+                if complete:
+                    return []
+            return rows[:MAX_FIELDS]
+
+        fields = pragma("table_xinfo", name)
+        primary = (
+            sorted((order, column) for _, column, _, _, _, order, _ in fields if order)
+            if not partial
+            else []
+        )
+        index_rows = pragma("index_list", name) if kind == "table" else []
+        rowid_alias = (
+            bool(primary)
+            and not partial
+            and kind == "table"
+            and not any(row[3] == "pk" for row in index_rows)
+        )
+        columns = tuple(
+            ColumnMetadata(
+                name=column,
+                data_type=datatype[:256],
+                nullable=not (
+                    not_null
+                    or (strict and order)
+                    or (rowid_alias and order and datatype.upper() == "INTEGER")
+                ),
+                comment=None,
+            )
+            for _, column, datatype, not_null, _, order, hidden in fields
+            if hidden != 1
+        )
+        keys: list[KeyMetadata] = []
+        indexes: list[IndexMetadata] = []
+        foreign: dict[int, list[tuple[Any, ...]]] = {}
+        if kind == "table":
+            for _, index, unique, origin, filtered in index_rows:
+                parts = [
+                    row for row in pragma("index_xinfo", index, complete=True) if row[5]
+                ]
+                if not parts:
+                    continue
+                members = tuple(row[2] for row in parts if row[2] is not None)
+                indexes.append(
+                    IndexMetadata(
+                        name=index,
+                        columns=members,
+                        unique=bool(unique),
+                        partial=bool(filtered),
+                        expression=any(row[2] is None for row in parts),
+                    )
+                )
+                if origin == "u":
+                    keys.append(KeyMetadata(name=None, columns=members))
+            for row in pragma("foreign_key_list", name, complete=True):
+                foreign.setdefault(row[0], []).append(row)
+        links = tuple(
+            ForeignKeyMetadata(
+                name=None,
+                columns=tuple(row[3] for row in rows),
+                target=rows[0][2],
+                target_columns=tuple(row[4] for row in rows if row[4] is not None),
+            )
+            for rows in foreign.values()
+        )
+        return RelationMetadata(
+            name=name,
+            kind=RelationKind(kind),
+            comment=None,
+            columns=columns,
+            primary_key=KeyMetadata(
+                name=None, columns=tuple(column for _, column in primary)
+            )
+            if primary
+            else None,
+            unique_keys=tuple(keys),
+            foreign_keys=links,
+            indexes=tuple(indexes),
+        ), partial
+
+    @contextmanager
+    def _connection(
+        self, target: ProbeInput, deadline: Deadline, *, metadata: bool = False
+    ) -> Iterator[sqlite3.Connection]:
         path = target.path
         if path is None or target.identity is None:
             raise ProbeFailure(ProbeCode.FILE_RESELECT)
@@ -50,14 +209,13 @@ class SqliteConnector:
                 ) as connection:
                     connection.execute("PRAGMA query_only=ON")
                     connection.execute("PRAGMA trusted_schema=OFF")
-                    connection.set_authorizer(self._authorize)
+                    connection.set_authorizer(
+                        self._authorize_metadata if metadata else self._authorize
+                    )
                     connection.set_progress_handler(
                         lambda: self._progress(deadline), 500
                     )
-                    with closing(
-                        connection.execute("SELECT name FROM sqlite_schema LIMIT 1")
-                    ) as cursor:
-                        cursor.fetchone()
+                    yield connection
         except FileNotFoundError:
             raise ProbeFailure(ProbeCode.FILE_MISSING) from None
         except UnsafeLocalPath:
@@ -72,6 +230,29 @@ class SqliteConnector:
             raise ProbeFailure(ProbeCode.FILE_UNAVAILABLE) from None
         except sqlite3.DatabaseError:
             raise ProbeFailure(ProbeCode.FILE_INVALID) from None
+
+    @staticmethod
+    def _authorize_metadata(
+        action: int,
+        table: str | None,
+        column: str | None,
+        database: str | None,
+        context: str | None,
+    ) -> int:
+        if (
+            action == sqlite3.SQLITE_PRAGMA
+            and database == "main"
+            and table
+            in {
+                "table_list",
+                "table_xinfo",
+                "index_list",
+                "index_xinfo",
+                "foreign_key_list",
+            }
+        ):
+            return sqlite3.SQLITE_OK
+        return SqliteConnector._authorize(action, table, column, database, context)
 
     @staticmethod
     def _progress(deadline: Deadline) -> int:

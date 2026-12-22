@@ -1,7 +1,8 @@
 import math
 import socket
 import sys
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from importlib import import_module
 from typing import Protocol, cast
 
@@ -13,13 +14,16 @@ from app.connectors.domain import (
     ProbeFailure,
     ProbeInput,
 )
+from app.connectors.metadata import SchemaMetadata
+from app.connectors.server_metadata import SQLSERVER_METADATA, Rows, read_metadata
 
 DRIVER = "ODBC Driver 18 for SQL Server"
 
 
 class OdbcCursor(Protocol):
-    def execute(self, query: str) -> object: ...
+    def execute(self, query: str, *parameters: object) -> object: ...
     def fetchone(self) -> object: ...
+    def fetchall(self) -> Rows: ...
     def close(self) -> None: ...
 
 
@@ -105,6 +109,35 @@ class SqlServerConnector:
     )
 
     def check(self, target: ProbeInput, deadline: Deadline) -> None:
+        with (
+            self._connection(target, deadline) as (connection, _),
+            closing(connection.cursor()) as cursor,
+        ):
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+
+    def introspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> SchemaMetadata:
+        assert target.settings.database is not None
+        with self._connection(target, deadline) as (connection, driver):
+
+            def read(query: str, values: tuple[object, ...]) -> Rows:
+                try:
+                    with closing(connection.cursor()) as cursor:
+                        cursor.execute(query, *values)
+                        return cursor.fetchall()
+                except driver.Error as error:
+                    raise ProbeFailure(self._error_code(error, deadline)) from None
+
+            return read_metadata(
+                read, SQLSERVER_METADATA, target.settings.database, schema, deadline
+            )
+
+    @contextmanager
+    def _connection(
+        self, target: ProbeInput, deadline: Deadline
+    ) -> Iterator[tuple[OdbcConnection, OdbcDriver]]:
         if sys.platform != "win32":
             raise ProbeFailure(ProbeCode.DRIVER_MISSING)
         try:
@@ -133,10 +166,12 @@ class SqlServerConnector:
                 )
             ) as connection:
                 connection.timeout = max(1, math.ceil(deadline.remaining()))
-                with closing(connection.cursor()) as cursor:
-                    cursor.execute("SELECT 1")
-                    cursor.fetchone()
+                yield connection, pyodbc
         except pyodbc.Error as error:
-            deadline.remaining()
-            state = error.args[0] if error.args else ""
-            raise ProbeFailure(sqlserver_error(str(state), str(error))) from None
+            raise ProbeFailure(self._error_code(error, deadline)) from None
+
+    @staticmethod
+    def _error_code(error: Exception, deadline: Deadline) -> ProbeCode:
+        deadline.remaining()
+        state = error.args[0] if error.args else ""
+        return sqlserver_error(str(state), str(error))

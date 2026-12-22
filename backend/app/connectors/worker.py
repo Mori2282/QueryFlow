@@ -6,6 +6,7 @@ import sysconfig
 from pathlib import Path
 from threading import Event
 from time import monotonic
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
@@ -13,10 +14,12 @@ from app.connections.domain import ProfileSettings
 from app.connectors.domain import (
     ConnectorRegistry,
     Deadline,
+    IntrospectionResult,
     ProbeCode,
     ProbeInput,
     ProbeResult,
 )
+from app.connectors.metadata import MAX_METADATA_BYTES, MetadataName
 from app.connectors.postgres import PostgresConnector
 from app.connectors.sqlite import SqliteConnector
 from app.connectors.sqlserver import SqlServerConnector
@@ -34,6 +37,8 @@ class _Payload(BaseModel):
     identity: str | None
     password: SecretStr | None
     expires: float
+    operation: Literal["probe", "metadata"] = "probe"
+    schema_name: MetadataName | None = None
 
 
 def worker_main() -> int:
@@ -48,8 +53,16 @@ def worker_main() -> int:
         registry = ConnectorRegistry(
             (SqliteConnector(), PostgresConnector(), SqlServerConnector())
         )
-        result = registry.check(target, Deadline(payload.expires, lambda: False))
-        sys.stdout.buffer.write(result.model_dump_json().encode("ascii"))
+        deadline = Deadline(payload.expires, lambda: False)
+        result = (
+            registry.introspect(target, payload.schema_name, deadline)
+            if payload.operation == "metadata"
+            else registry.check(target, deadline)
+        )
+        output = result.model_dump_json().encode("utf-8")
+        if len(output) > MAX_METADATA_BYTES:
+            return 1
+        sys.stdout.buffer.write(output)
         sys.stdout.buffer.flush()
         return 0
     except Exception:
@@ -76,9 +89,37 @@ def _command(environment: dict[str, str]) -> list[str]:
 
 
 def run_probe(target: ProbeInput, cancelled: Event) -> ProbeResult:
+    code, elapsed, result = _run(
+        target, cancelled, ProbeResult, MAX_OUTPUT, "probe", None
+    )
+    if result is None:
+        return ProbeResult(code=code, elapsed_ms=elapsed)
+    return result.model_copy(update={"elapsed_ms": elapsed})
+
+
+def run_introspection(
+    target: ProbeInput, schema: str | None, cancelled: Event
+) -> IntrospectionResult:
+    code, elapsed, result = _run(
+        target, cancelled, IntrospectionResult, MAX_METADATA_BYTES, "metadata", schema
+    )
+    if result is None:
+        return IntrospectionResult(code=code, elapsed_ms=elapsed, metadata=None)
+    return result.model_copy(update={"elapsed_ms": elapsed})
+
+
+def _run[T: ProbeResult](
+    target: ProbeInput,
+    cancelled: Event,
+    model: type[T],
+    max_output: int,
+    operation: Literal["probe", "metadata"],
+    schema: str | None,
+) -> tuple[ProbeCode, int, T | None]:
     started = monotonic()
     expires = started + target.settings.timeout_seconds
     code = ProbeCode.INTERNAL_ERROR
+    result = None
     if not cancelled.is_set():
         frame = json.dumps(
             {
@@ -89,6 +130,8 @@ def run_probe(target: ProbeInput, cancelled: Event) -> ProbeResult:
                 if target.password is not None
                 else None,
                 "expires": expires,
+                "operation": operation,
+                "schema_name": schema,
             },
             ensure_ascii=False,
         ).encode("utf-8")
@@ -117,8 +160,9 @@ def run_probe(target: ProbeInput, cancelled: Event) -> ProbeResult:
                             continue
                         if monotonic() >= expires:
                             code = ProbeCode.TIMEOUT
-                        elif child.returncode == 0 and len(output) <= MAX_OUTPUT:
-                            code = ProbeResult.model_validate_json(output).code
+                        elif child.returncode == 0 and len(output) <= max_output:
+                            result = model.model_validate_json(output)
+                            code = result.code
                         break
                     else:
                         code = ProbeCode.TIMEOUT
@@ -130,4 +174,5 @@ def run_probe(target: ProbeInput, cancelled: Event) -> ProbeResult:
             code = ProbeCode.INTERNAL_ERROR
     if cancelled.is_set():
         code = ProbeCode.CANCELLED
-    return ProbeResult(code=code, elapsed_ms=int((monotonic() - started) * 1000))
+        result = None
+    return code, int((monotonic() - started) * 1000), result
