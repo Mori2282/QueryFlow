@@ -19,6 +19,10 @@ fn main() {
         "start_connection_probe",
         "get_connection_probe",
         "cancel_connection_probe",
+        "get_schema_catalog",
+        "refresh_schema_catalog",
+        "cancel_schema_catalog",
+        "update_schema_scope",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build QueryFlow Tauri metadata");

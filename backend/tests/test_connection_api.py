@@ -92,6 +92,10 @@ def test_profiles_and_credential_lifecycle_over_real_routes(tmp_path: Path) -> N
         ("GET", "/bad/probe"),
         ("POST", "/bad/probe"),
         ("POST", "/bad/probe/bad/cancel"),
+        ("GET", "/bad/catalog"),
+        ("POST", "/bad/catalog"),
+        ("POST", "/bad/catalog/bad/cancel"),
+        ("PUT", "/bad/catalog/scope"),
     ],
 )
 def test_every_profile_route_requires_authorization(

@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.contracts import ErrorResponse
+from app.catalog import SchemaCatalog
 from app.connections.credentials import (
     CredentialInput,
     CredentialNotRequired,
@@ -94,7 +95,9 @@ class ProfileDeletion(BaseModel):
     id: UUID
 
 
-def connection_router(manager: ConnectionManager, probes: ProbeJobs) -> APIRouter:
+def connection_router(
+    manager: ConnectionManager, probes: ProbeJobs, catalog: SchemaCatalog
+) -> APIRouter:
     router = APIRouter(
         prefix=CONNECTION_ROUTE,
         responses={
@@ -120,11 +123,14 @@ def connection_router(manager: ConnectionManager, probes: ProbeJobs) -> APIRoute
 
     @router.put("/{id}")
     def update_profile(id: UUID, value: ProfileUpdate) -> ConnectionProfile:
-        return manager.update(id, value)
+        profile = manager.update(id, value)
+        catalog.invalidate(id)
+        return profile
 
     @router.delete("/{id}")
     def delete_profile(id: UUID, value: ProfileVersion) -> ProfileDeletion:
         manager.delete(id, value.revision)
+        catalog.invalidate(id)
         return ProfileDeletion(id=id)
 
     @router.get("/{id}/credential")
@@ -133,11 +139,15 @@ def connection_router(manager: ConnectionManager, probes: ProbeJobs) -> APIRoute
 
     @router.put("/{id}/credential")
     def set_credential(id: UUID, value: CredentialInput) -> CredentialState:
-        return manager.set_credential(id, value)
+        state = manager.set_credential(id, value)
+        catalog.invalidate(id)
+        return state
 
     @router.delete("/{id}/credential")
     def clear_credential(id: UUID, value: ProfileVersion) -> CredentialState:
-        return manager.clear_credential(id, value.revision)
+        state = manager.clear_credential(id, value.revision)
+        catalog.invalidate(id)
+        return state
 
     @router.post("/{id}/probe", status_code=202)
     def start_probe(id: UUID, value: ProfileVersion) -> ProbeSnapshot:

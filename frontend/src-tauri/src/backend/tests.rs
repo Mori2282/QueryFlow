@@ -110,6 +110,25 @@ fn connection_probe_reads_a_nullable_snapshot_from_a_fixed_route() {
 }
 
 #[test]
+fn schema_catalog_uses_an_authorized_fixed_route() {
+    let (port, worker) = server("200 OK", "null", Duration::ZERO);
+    let id = Uuid::new_v4();
+    assert!(
+        BackendClient::new(port, "test-token")
+            .unwrap()
+            .catalog(id)
+            .unwrap()
+            .is_none()
+    );
+    let request = worker.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with(&format!(
+        "get /api/v1/connection-profiles/{id}/catalog http/1.1"
+    )));
+    assert!(request.contains("authorization: bearer test-token"));
+    assert!(!request.contains("origin:"));
+}
+
+#[test]
 fn rejected_credential_payload_and_profile_id_do_not_echo_input() {
     let invalid = tauri::ipc::InvokeBody::Json(serde_json::json!({
         "revision": 1, "password": "discard-input", "storage": "discard-input",

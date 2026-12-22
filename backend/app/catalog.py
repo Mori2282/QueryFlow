@@ -1,0 +1,338 @@
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from threading import Event, RLock, Thread
+from time import monotonic
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from pydantic import Field, StrictBool, field_validator
+
+from app.connections.domain import Authentication, ConnectionKind, Revision
+from app.connections.repository import ProfileNotFound
+from app.connections.service import ConnectionManager, ProbeVersion
+from app.connectors.domain import IntrospectionResult, ProbeCode, ProbeInput
+from app.connectors.metadata import (
+    MAX_FIELDS,
+    MAX_OBJECTS,
+    MetadataModel,
+    MetadataName,
+    SchemaMetadata,
+)
+from app.connectors.worker import run_introspection
+
+CATALOG_TTL = 15 * 60
+MAX_CATALOGS = 12
+
+
+class CatalogBusy(Exception):
+    pass
+
+
+class CatalogConsentRequired(Exception):
+    pass
+
+
+class CatalogConflict(Exception):
+    pass
+
+
+class CatalogScopeInvalid(Exception):
+    pass
+
+
+class CatalogStatus(StrEnum):
+    RUNNING = "running"
+    CANCELLING = "cancelling"
+    READY = "ready"
+    FAILED = "failed"
+    STALE = "stale"
+
+
+class CatalogRefresh(MetadataModel):
+    revision: Revision
+    schema_name: MetadataName | None
+    consent: StrictBool
+
+    @field_validator("schema_name")
+    @classmethod
+    def valid_schema(cls, name: str | None) -> str | None:
+        if name is not None and "\0" in name:
+            raise ValueError("Invalid schema")
+        return name
+
+
+class CatalogSelection(MetadataModel):
+    relation: MetadataName
+    columns: Annotated[
+        tuple[MetadataName, ...], Field(min_length=1, max_length=MAX_FIELDS)
+    ]
+
+
+class CatalogScopeUpdate(MetadataModel):
+    version: UUID
+    scope_revision: UUID
+    selection: Annotated[tuple[CatalogSelection, ...], Field(max_length=MAX_OBJECTS)]
+
+
+class CatalogSnapshot(MetadataModel):
+    source_id: UUID
+    profile_revision: Revision
+    dialect: ConnectionKind
+    version: UUID
+    scope_revision: UUID
+    refreshed_at: datetime
+    metadata: SchemaMetadata
+    selection: tuple[CatalogSelection, ...]
+
+
+class CatalogState(MetadataModel):
+    operation_id: UUID
+    status: CatalogStatus
+    code: ProbeCode | None = None
+    snapshot: CatalogSnapshot | None = None
+    structure_changed: bool = False
+
+
+@dataclass
+class _Entry:
+    state: CatalogState
+    version: ProbeVersion
+    cancelled: Event = field(default_factory=Event)
+    expires: float = 0
+
+
+class SchemaCatalog:
+    def __init__(
+        self,
+        profiles: ConnectionManager,
+        run: Callable[
+            [ProbeInput, str | None, Event], IntrospectionResult
+        ] = run_introspection,
+    ) -> None:
+        self._profiles = profiles
+        self._run = run
+        self._lock = RLock()
+        self._entries: dict[UUID, _Entry] = {}
+        self._active: _Entry | None = None
+        self._worker: Thread | None = None
+        self._closed = False
+
+    def read(self, source: UUID) -> CatalogState | None:
+        with self._lock:
+            entry = self._entries.get(source)
+            try:
+                version = self._profiles.probe_version(source)
+            except ProfileNotFound:
+                self.invalidate(source)
+                self._entries.pop(source, None)
+                raise
+            if entry is not None and (
+                entry.version != version
+                or (entry.expires and monotonic() >= entry.expires)
+            ):
+                self.invalidate(source)
+            return entry.state if entry else None
+
+    def invalidate(self, source: UUID) -> None:
+        with self._lock:
+            entry = self._entries.get(source)
+            if entry is not None:
+                entry.cancelled.set()
+                entry.state = CatalogState(
+                    operation_id=entry.state.operation_id, status=CatalogStatus.STALE
+                )
+
+    def refresh(self, source: UUID, value: CatalogRefresh) -> CatalogState:
+        if not value.consent:
+            raise CatalogConsentRequired
+        with self._lock:
+            if self._closed or self._active is not None:
+                raise CatalogBusy
+            access = self._profiles.prepare_probe(source, value.revision)
+            previous = self._entries.pop(source, None)
+            prior = (
+                previous.state.snapshot
+                if previous
+                and previous.version == access.version
+                and previous.expires > monotonic()
+                else None
+            )
+            if len(self._entries) >= MAX_CATALOGS:
+                del self._entries[next(iter(self._entries))]
+            state = CatalogState(operation_id=uuid4(), status=CatalogStatus.RUNNING)
+            entry = _Entry(state, access.version)
+            self._entries[source] = entry
+            settings = access.record.profile.settings
+            if access.credential_unavailable:
+                entry.state = self._failed(
+                    entry, ProbeCode.CREDENTIAL_STORE_UNAVAILABLE
+                )
+            elif settings.auth is Authentication.PASSWORD and access.password is None:
+                entry.state = self._failed(entry, ProbeCode.PASSWORD_REQUIRED)
+            else:
+                target = ProbeInput(
+                    settings,
+                    access.record.path,
+                    access.record.identity,
+                    access.password,
+                )
+                self._active = entry
+                self._worker = Thread(
+                    target=self._complete,
+                    args=(source, entry, target, value.schema_name, prior),
+                    daemon=True,
+                )
+                try:
+                    self._worker.start()
+                except RuntimeError:
+                    self._active = None
+                    self._worker = None
+                    entry.state = self._failed(entry, ProbeCode.INTERNAL_ERROR)
+            return entry.state
+
+    @staticmethod
+    def _failed(entry: _Entry, code: ProbeCode) -> CatalogState:
+        return CatalogState(
+            operation_id=entry.state.operation_id,
+            status=CatalogStatus.FAILED,
+            code=code,
+        )
+
+    def _complete(
+        self,
+        source: UUID,
+        entry: _Entry,
+        target: ProbeInput,
+        schema: str | None,
+        prior: CatalogSnapshot | None,
+    ) -> None:
+        try:
+            result = self._run(target, schema, entry.cancelled)
+        except Exception:
+            result = IntrospectionResult(
+                code=ProbeCode.INTERNAL_ERROR, elapsed_ms=0, metadata=None
+            )
+        with self._lock:
+            try:
+                if entry.state.status is CatalogStatus.STALE:
+                    return
+                current = self.read(source)
+                if current is None or current.status is CatalogStatus.STALE:
+                    return
+                if entry.cancelled.is_set():
+                    entry.state = self._failed(entry, ProbeCode.CANCELLED)
+                elif result.code is not ProbeCode.OK:
+                    entry.state = self._failed(entry, result.code)
+                elif result.metadata is None:
+                    entry.state = self._failed(entry, ProbeCode.INTERNAL_ERROR)
+                else:
+                    self._save(
+                        source, entry, target.settings.kind, result.metadata, prior
+                    )
+            except ProfileNotFound:
+                pass
+            except Exception:
+                if entry.state.status is not CatalogStatus.STALE:
+                    entry.state = self._failed(entry, ProbeCode.INTERNAL_ERROR)
+            finally:
+                self._active = None
+
+    @staticmethod
+    def _save(
+        source: UUID,
+        entry: _Entry,
+        dialect: ConnectionKind,
+        metadata: SchemaMetadata,
+        prior: CatalogSnapshot | None,
+    ) -> None:
+        same = prior is not None and prior.metadata == metadata and not metadata.partial
+        snapshot = CatalogSnapshot(
+            source_id=source,
+            profile_revision=entry.version[0],
+            dialect=dialect,
+            version=prior.version if prior is not None and same else uuid4(),
+            scope_revision=prior.scope_revision
+            if prior is not None and same
+            else uuid4(),
+            refreshed_at=datetime.now(UTC),
+            metadata=metadata,
+            selection=prior.selection if prior is not None and same else (),
+        )
+        entry.state = CatalogState(
+            operation_id=entry.state.operation_id,
+            status=CatalogStatus.READY,
+            snapshot=snapshot,
+            structure_changed=prior is not None and prior.metadata != metadata,
+        )
+        entry.expires = monotonic() + CATALOG_TTL
+
+    def cancel(self, source: UUID, operation: UUID) -> CatalogState:
+        with self._lock:
+            state = self.read(source)
+            if state is None or state.operation_id != operation:
+                raise CatalogConflict
+            if state.status is CatalogStatus.RUNNING:
+                entry = self._entries[source]
+                entry.cancelled.set()
+                state = CatalogState(
+                    operation_id=operation, status=CatalogStatus.CANCELLING
+                )
+                entry.state = state
+            return state
+
+    def set_scope(self, source: UUID, value: CatalogScopeUpdate) -> CatalogState:
+        with self._lock:
+            state = self.read(source)
+            if (
+                state is None
+                or state.snapshot is None
+                or state.snapshot.version != value.version
+                or state.snapshot.scope_revision != value.scope_revision
+            ):
+                raise CatalogConflict
+            snapshot = state.snapshot
+            metadata = snapshot.metadata
+            if metadata.schema_name is None or metadata.partial:
+                raise CatalogScopeInvalid
+            relations = {
+                relation.name: {column.name for column in relation.columns}
+                for relation in metadata.relations
+            }
+            selection: dict[str, set[str]] = {}
+            for item in value.selection:
+                columns = set(item.columns)
+                if (
+                    item.relation not in relations
+                    or item.relation in selection
+                    or not columns <= relations[item.relation]
+                    or len(columns) != len(item.columns)
+                ):
+                    raise CatalogScopeInvalid
+                selection[item.relation] = columns
+            normalized = tuple(
+                CatalogSelection(relation=relation, columns=tuple(sorted(columns)))
+                for relation, columns in sorted(selection.items())
+            )
+            if normalized == snapshot.selection:
+                return state
+            snapshot = snapshot.model_copy(
+                update={
+                    "selection": normalized,
+                    "scope_revision": uuid4(),
+                }
+            )
+            state = state.model_copy(update={"snapshot": snapshot})
+            self._entries[source].state = state
+            return state
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            for entry in self._entries.values():
+                entry.cancelled.set()
+            self._entries.clear()
+            worker = self._worker
+        if worker:
+            worker.join(3)

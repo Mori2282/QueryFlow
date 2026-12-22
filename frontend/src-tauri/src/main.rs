@@ -40,6 +40,10 @@ fn main() -> tauri::Result<()> {
             backend::profiles::start_connection_probe,
             backend::profiles::get_connection_probe,
             backend::profiles::cancel_connection_probe,
+            backend::catalog::get_schema_catalog,
+            backend::catalog::refresh_schema_catalog,
+            backend::catalog::cancel_schema_catalog,
+            backend::catalog::update_schema_scope,
         ]);
     #[cfg(windows)]
     let builder = builder

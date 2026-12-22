@@ -26,6 +26,56 @@ export interface Appearance {
 
 export type Authentication = "password" | "integrated" | "none";
 
+export interface CatalogRefresh {
+  revision: number;
+  schema_name: string | null;
+  consent: boolean;
+}
+
+export interface CatalogScopeUpdate {
+  version: string;
+  scope_revision: string;
+  selection: CatalogSelection[];
+}
+
+export interface CatalogSelection {
+  relation: string;
+  columns: string[];
+}
+
+export interface CatalogSnapshot {
+  source_id: string;
+  profile_revision: number;
+  dialect: ConnectionKind;
+  version: string;
+  scope_revision: string;
+  refreshed_at: string;
+  metadata: SchemaMetadata;
+  selection: CatalogSelection[];
+}
+
+export interface CatalogState {
+  operation_id: string;
+  status: CatalogStatus;
+  code?: ProbeCode | null;
+  snapshot?: CatalogSnapshot | null;
+  structure_changed?: boolean;
+}
+
+export type CatalogStatus =
+  | "running"
+  | "cancelling"
+  | "ready"
+  | "failed"
+  | "stale";
+
+export interface ColumnMetadata {
+  name: string;
+  data_type: string;
+  nullable: boolean;
+  comment: string | null;
+}
+
 export type Confidence = "low" | "medium" | "high";
 
 export interface ConnectionFileChoice {
@@ -157,8 +207,23 @@ export interface FileSelection {
   path: string;
 }
 
+export interface ForeignKeyMetadata {
+  name: string | null;
+  columns: string[];
+  target: string;
+  target_columns: string[];
+}
+
 export interface HealthResponse {
   status: "ok";
+}
+
+export interface IndexMetadata {
+  name: string | null;
+  columns: string[];
+  unique: boolean;
+  partial: boolean;
+  expression: boolean;
 }
 
 export type JobStatus =
@@ -168,6 +233,11 @@ export type JobStatus =
   | "partial"
   | "failed"
   | "cancelled";
+
+export interface KeyMetadata {
+  name: string | null;
+  columns: string[];
+}
 
 export type Locale = "ru" | "en";
 
@@ -265,6 +335,27 @@ export interface ProfileUpdate {
 
 export interface ProfileVersion {
   revision: number;
+}
+
+export type RelationKind = "table" | "view";
+
+export interface RelationMetadata {
+  name: string;
+  kind: RelationKind;
+  comment: string | null;
+  columns: ColumnMetadata[];
+  primary_key: KeyMetadata | null;
+  unique_keys: KeyMetadata[];
+  foreign_keys: ForeignKeyMetadata[];
+  indexes: IndexMetadata[];
+}
+
+export interface SchemaMetadata {
+  database: string;
+  schemas: string[];
+  schema_name: string | null;
+  relations: RelationMetadata[];
+  partial: boolean;
 }
 
 export interface SettingsPatch {

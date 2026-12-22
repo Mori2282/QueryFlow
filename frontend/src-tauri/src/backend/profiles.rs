@@ -52,9 +52,9 @@ struct Change<T> {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ProfileChange<T> {
-    id: String,
-    value: T,
+pub(super) struct ProfileChange<T> {
+    pub(super) id: String,
+    pub(super) value: T,
 }
 
 #[derive(serde::Deserialize)]

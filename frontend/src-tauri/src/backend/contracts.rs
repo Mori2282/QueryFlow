@@ -49,6 +49,80 @@ pub(crate) enum Authentication {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogRefresh {
+    pub(crate) revision: i64,
+    pub(crate) schema_name: Option<String>,
+    pub(crate) consent: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogScopeUpdate {
+    pub(crate) version: String,
+    pub(crate) scope_revision: String,
+    pub(crate) selection: Vec<CatalogSelection>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogSelection {
+    pub(crate) relation: String,
+    pub(crate) columns: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogSnapshot {
+    pub(crate) source_id: String,
+    pub(crate) profile_revision: i64,
+    pub(crate) dialect: ConnectionKind,
+    pub(crate) version: String,
+    pub(crate) scope_revision: String,
+    pub(crate) refreshed_at: String,
+    pub(crate) metadata: SchemaMetadata,
+    pub(crate) selection: Vec<CatalogSelection>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CatalogState {
+    pub(crate) operation_id: String,
+    pub(crate) status: CatalogStatus,
+    pub(crate) code: Option<ProbeCode>,
+    pub(crate) snapshot: Option<CatalogSnapshot>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(crate) structure_changed: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum CatalogStatus {
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "cancelling")]
+    Cancelling,
+    #[serde(rename = "ready")]
+    Ready,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "stale")]
+    Stale,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ColumnMetadata {
+    pub(crate) name: String,
+    pub(crate) data_type: String,
+    pub(crate) nullable: bool,
+    pub(crate) comment: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) enum Confidence {
     #[serde(rename = "low")]
     Low,
@@ -284,8 +358,27 @@ pub(crate) struct FileSelection {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ForeignKeyMetadata {
+    pub(crate) name: Option<String>,
+    pub(crate) columns: Vec<String>,
+    pub(crate) target: String,
+    pub(crate) target_columns: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct HealthResponse {
     pub(crate) status: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct IndexMetadata {
+    pub(crate) name: Option<String>,
+    pub(crate) columns: Vec<String>,
+    pub(crate) unique: bool,
+    pub(crate) partial: bool,
+    pub(crate) expression: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -302,6 +395,13 @@ pub(crate) enum JobStatus {
     Failed,
     #[serde(rename = "cancelled")]
     Cancelled,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KeyMetadata {
+    pub(crate) name: Option<String>,
+    pub(crate) columns: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -483,6 +583,37 @@ pub(crate) struct ProfileUpdate {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProfileVersion {
     pub(crate) revision: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum RelationKind {
+    #[serde(rename = "table")]
+    Table,
+    #[serde(rename = "view")]
+    View,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RelationMetadata {
+    pub(crate) name: String,
+    pub(crate) kind: RelationKind,
+    pub(crate) comment: Option<String>,
+    pub(crate) columns: Vec<ColumnMetadata>,
+    pub(crate) primary_key: Option<KeyMetadata>,
+    pub(crate) unique_keys: Vec<KeyMetadata>,
+    pub(crate) foreign_keys: Vec<ForeignKeyMetadata>,
+    pub(crate) indexes: Vec<IndexMetadata>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SchemaMetadata {
+    pub(crate) database: String,
+    pub(crate) schemas: Vec<String>,
+    pub(crate) schema_name: Option<String>,
+    pub(crate) relations: Vec<RelationMetadata>,
+    pub(crate) partial: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

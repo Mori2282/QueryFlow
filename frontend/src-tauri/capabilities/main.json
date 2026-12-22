@@ -19,6 +19,10 @@
     "allow-select-connection-sqlite-file",
     "allow-start-connection-probe",
     "allow-get-connection-probe",
-    "allow-cancel-connection-probe"
+    "allow-cancel-connection-probe",
+    "allow-get-schema-catalog",
+    "allow-refresh-schema-catalog",
+    "allow-cancel-schema-catalog",
+    "allow-update-schema-scope"
   ]
 }

@@ -1,3 +1,4 @@
+pub(crate) mod catalog;
 mod contracts;
 pub(crate) mod profiles;
 

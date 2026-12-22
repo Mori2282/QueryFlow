@@ -13,6 +13,7 @@ from fastapi.security import HTTPBearer
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from app.api.catalog import CATALOG_ERRORS, catalog_router
 from app.api.connections import CONNECTION_ERRORS, CONNECTION_ROUTE, connection_router
 from app.api.contracts import (
     AppSettings,
@@ -24,6 +25,7 @@ from app.api.contracts import (
 )
 from app.api.discovery import DiscoveryRequestError, discovery_router
 from app.api.health import router as health_router
+from app.catalog import SchemaCatalog
 from app.connections.credentials import CredentialStore
 from app.connections.repository import ProfileRepository
 from app.connections.service import ConnectionManager
@@ -71,6 +73,7 @@ def create_app(
         ProfileRepository(store), credentials=credential_store
     )
     probes = ProbeJobs(connections)
+    catalog = SchemaCatalog(connections)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -82,7 +85,11 @@ def create_app(
             yield
         finally:
             try:
-                await asyncio.gather(discovery.close(), asyncio.to_thread(probes.close))
+                await asyncio.gather(
+                    discovery.close(),
+                    asyncio.to_thread(probes.close),
+                    asyncio.to_thread(catalog.close),
+                )
             finally:
                 connections.close()
                 store.close()
@@ -201,11 +208,13 @@ def create_app(
             request, error.status, error.code, error.message, retryable=error.retryable
         )
 
+    source_errors = CONNECTION_ERRORS | CATALOG_ERRORS
+
     async def connection_error(request: Request, error: Exception) -> Response:
-        status, code, message, retryable = CONNECTION_ERRORS[type(error)]
+        status, code, message, retryable = source_errors[type(error)]
         return error_response(request, status, code, message, retryable=retryable)
 
-    for problem in CONNECTION_ERRORS:
+    for problem in source_errors:
         app.add_exception_handler(problem, connection_error)
 
     @app.exception_handler(HTTPException)
@@ -248,7 +257,8 @@ def create_app(
         return store.access(patch)
 
     api.include_router(discovery_router(discovery))
-    api.include_router(connection_router(connections, probes))
+    api.include_router(connection_router(connections, probes, catalog))
+    api.include_router(catalog_router(catalog))
     app.include_router(health_router)
     app.include_router(api)
     return app
