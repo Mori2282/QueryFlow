@@ -472,6 +472,19 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
           await setInput('[name="manual-host"]', "warehouse.example");
           await setInput('[name="manual-database"]', "inventory");
           await setInput('[name="manual-username"]', "reader");
+          await evaluate(
+            "document.querySelector('.connection-advanced summary').focus()",
+          );
+          await press("Enter", 13);
+          await waitFor("document.querySelector('.connection-advanced').open");
+          assert.equal(
+            await evaluate(
+              "document.querySelector('[name=manual-timeout]').value",
+            ),
+            "5",
+          );
+          await press("Enter", 13);
+          await waitFor("!document.querySelector('.connection-advanced').open");
           await click(".manual-form [type=submit]");
           await waitFor(
             "document.querySelector('.connection-credentials input[type=password]')",

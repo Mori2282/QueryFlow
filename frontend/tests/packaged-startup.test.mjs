@@ -260,18 +260,18 @@ test("installed QueryFlow boot, IPC and first screen", {
         true,
       );
       await evaluate(
-        "document.querySelector('.discovery-method-options summary').click()",
+        "document.querySelector('.discovery-panel [aria-controls]').click()",
       );
       await evaluate(
-        "document.querySelector('.discovery-panel input[value=selective]').click()",
+        "document.querySelector('.discovery-method-options input[value=selective]').click()",
       );
       await until(() =>
         evaluate(
-          "document.querySelector('.discovery-panel input[value=processes]') !== null",
+          "document.querySelector('.discovery-method-options input[value=processes]') !== null",
         ),
       );
       await evaluate(
-        "document.querySelector('.discovery-panel input[value=processes]').click()",
+        "document.querySelector('.discovery-method-options input[value=processes]').click()",
       );
       await evaluate(
         "document.querySelector('.discovery-panel input[name=discovery-consent]').click()",
@@ -290,6 +290,39 @@ test("installed QueryFlow boot, IPC and first screen", {
         ),
         1,
       );
+    }
+    if (mode === "connections") {
+      await evaluate("location.hash='#/sources'");
+      await until(() =>
+        evaluate(
+          "document.querySelector('.connection-profiles') && !document.querySelector('.connection-profiles .spinner')",
+        ),
+      );
+      const observed = await evaluate(`(async () => {
+        const invoke = (name, value) => window.__TAURI_INTERNALS__.invoke(name, value);
+        const profiles = await invoke('list_connection_profiles');
+        const absent = await invoke('get_connection_credential_state', {
+          id: crypto.randomUUID(),
+        }).catch(error => error.code);
+        const consent = await invoke('start_discovery', {
+          selection: { consent: false, mode: 'quick', methods: [] },
+        }).catch(error => error.code);
+        return [Array.isArray(profiles), absent, consent];
+      })()`);
+      assert.deepEqual(observed, [
+        true,
+        "profile_not_found",
+        "discovery_consent_required",
+      ]);
+      await evaluate(
+        "document.querySelector('[data-action=manual-source]').click()",
+      );
+      await until(() =>
+        evaluate(
+          "document.querySelector('.manual-connection[open] [name=manual-host]') !== null",
+        ),
+      );
+      await evaluate("document.querySelector('.manual-connection').close()");
     }
     if (mode === "toggle") {
       await evaluate("location.hash='#/appearance'");

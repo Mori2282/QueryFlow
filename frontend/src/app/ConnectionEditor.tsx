@@ -13,6 +13,7 @@ import {
   selectConnectionSqliteFile,
   updateConnectionProfile,
 } from "../api/desktop";
+import { Icon } from "../components/Icon";
 import { Button, ErrorState, IconButton, Select } from "../components/ui";
 import { ConnectionCredentials } from "./ConnectionCredentials";
 import {
@@ -396,33 +397,48 @@ export function ConnectionEditor({
                     />
                   </label>
                 )}
-                <Select
-                  label={text.tls}
-                  value={fields.tls}
-                  onChange={(event) =>
-                    change("tls", event.target.value === "ca" ? "ca" : "full")
-                  }
-                >
-                  <option value="full">{text.full}</option>
-                  {fields.kind === "postgresql" && (
-                    <option value="ca">{text.ca}</option>
-                  )}
-                </Select>
               </>
             )}
-            <label className="field">
-              {text.timeout}
-              <input
-                name="manual-timeout"
-                type="number"
-                min={1}
-                max={60}
-                step={1}
-                required
-                value={fields.timeout}
-                onChange={(event) => change("timeout", event.target.value)}
-              />
-            </label>
+            <details
+              className="connection-advanced"
+              onInvalid={(event) => {
+                event.currentTarget.open = true;
+              }}
+            >
+              <summary className="sources-disclosure">
+                <Icon name="right" />
+                {text.advanced}
+              </summary>
+              <div className="manual-grid">
+                {!sqlite && (
+                  <Select
+                    label={text.tls}
+                    value={fields.tls}
+                    onChange={(event) =>
+                      change("tls", event.target.value === "ca" ? "ca" : "full")
+                    }
+                  >
+                    <option value="full">{text.full}</option>
+                    {fields.kind === "postgresql" && (
+                      <option value="ca">{text.ca}</option>
+                    )}
+                  </Select>
+                )}
+                <label className="field">
+                  {text.timeout}
+                  <input
+                    name="manual-timeout"
+                    type="number"
+                    min={1}
+                    max={60}
+                    step={1}
+                    required
+                    value={fields.timeout}
+                    onChange={(event) => change("timeout", event.target.value)}
+                  />
+                </label>
+              </div>
+            </details>
           </fieldset>
           {issue && <ErrorState>{issue}</ErrorState>}
           {done && <p role="status">{text.saved}</p>}

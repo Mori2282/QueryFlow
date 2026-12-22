@@ -8,6 +8,8 @@ QueryFlow — настольное рабочее пространство дл�
 
 ## Состояние проекта
 
+Phase 2F добавила Connection Manager в Data Sources. Профили PostgreSQL, SQL Server и SQLite можно создавать, редактировать и удалять. Пароль хранится в Windows Credential Manager или в памяти текущего сеанса по явному выбору. Новые профили имеют статус «Не проверено». Test Connection и реальные коннекторы запланированы в Phase 2G. [Контрольные точки](Phase%202F/README.md) · [Нативные скриншоты](docs/screenshots/phase-2f/README.md)
+
 В Phase 2E экран Data Sources по явному согласию ищет локальные признаки PostgreSQL, SQL Server, SSMS и 1С. Можно выбрать методы, наблюдать результаты, отменить задание, проверить локальный файл или папку и подготовить черновик ручного подключения. Доступ к данным и Test Connection относятся к следующим контрольным точкам. [Phase 2E](Phase%202E/README.md)
 
 QueryFlow 0.2.3 для Windows x64 включает Discovery Engine в основном приложении. При запуске Liquid Infinity сопровождает готовность локального сервиса и загрузку настроек, после чего открывается Welcome или Overview. [Руководство по установке](docs/development/packaging.md)
@@ -30,7 +32,7 @@ Welcome открывается при первом запуске, затем р
 |---|---|---|
 | Desktop | Tauri 2, Rust, WebView2 | Узкий IPC, Python sidecar, NSIS |
 | Интерфейс | React 19, TypeScript strict, Vite 8 | Obsidian Glass, Tailwind 4, Radix UI/shadcn, TanStack, ECharts, Monaco |
-| Backend | FastAPI, Uvicorn, Pydantic 2 | SQLAlchemy 2.1, Alembic, SQLGlot, keyring и адаптеры источников |
+| Backend | FastAPI, Uvicorn, Pydantic 2, SQLAlchemy 2.1, Alembic, WinCred | SQLGlot и адаптеры источников |
 | AI | Архитектурный контракт | Ollama и OpenAI-compatible API через абстракцию провайдера |
 
 ## Архитектура
@@ -61,8 +63,9 @@ Tauri самостоятельно поднимает Vite и запускает
 
 ## Источники данных, Ollama и Demo Mode
 
-- **PostgreSQL** — ручной черновик принимает адрес, порт, имя базы и параметры TLS. Для будущего подключения потребуется отдельная роль с `SELECT` на согласованных объектах. [Доступ к PostgreSQL](docs/security/database-permissions.md#postgresql)
-- **SQL Server** — планируется подключение через Microsoft ODBC Driver 18 x64. Потребуются адрес или экземпляр, база, поддерживаемый способ аутентификации и проверенный серверный сертификат. [Доступ к SQL Server](docs/security/database-permissions.md#sql-server)
+- **PostgreSQL** — профиль хранит адрес, порт, базу, имя пользователя и параметры TLS. Для будущего подключения потребуется отдельная роль с `SELECT` на согласованных объектах. [Доступ к PostgreSQL](docs/security/database-permissions.md#postgresql)
+- **SQL Server** — профиль хранит адрес, порт или имя экземпляра, базу и способ аутентификации. Коннектор через Microsoft ODBC Driver 18 x64 запланирован в Phase 2G. [Доступ к SQL Server](docs/security/database-permissions.md#sql-server)
+- **SQLite** — профиль ссылается на файл, подтверждённый в нативном диалоге. Подключение только для чтения запланировано в Phase 2G.
 - **Ollama** — после появления интеграции потребуется отдельно запущенный Ollama с выбранной моделью. Локальный URL по умолчанию — `http://127.0.0.1:11434`. [Настройка Ollama](docs/development/setup.md#ollama)
 - **Demo Mode** — запланированы воспроизводимые синтетические сценарии «Образование» и «Розница». Текущая стартовая страница показывает диагностику backend и реальные локальные настройки.
 

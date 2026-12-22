@@ -413,7 +413,9 @@ details[open] > .discovery-result-row > svg {
   inline-size: 100%;
   gap: var(--space-2);
   margin: 0;
-  padding: 0;
+  padding: var(--space-1);
+  max-block-size: 24rem;
+  overflow: auto;
   list-style: none;
 }
 .connection-profile-list > li {
@@ -436,6 +438,26 @@ details[open] > .discovery-result-row > svg {
 }
 .connection-file-name {
   overflow-wrap: anywhere;
+}
+.manual-connection :is(.field input, .field select) {
+  min-block-size: var(--control-height);
+  min-inline-size: 0;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-glass);
+  color: var(--text);
+  padding-inline: var(--space-3);
+  font: inherit;
+}
+.manual-connection :is(.field input, .field select):hover:enabled {
+  border-color: var(--accent);
+}
+.connection-advanced {
+  grid-column: 1 / -1;
+  border-block-start: 1px solid var(--line);
+}
+.connection-advanced .manual-grid {
+  padding-block-start: var(--space-2);
 }
 .connection-delete {
   border-color: color-mix(in srgb, var(--danger) 36%, var(--line));

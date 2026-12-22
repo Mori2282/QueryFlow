@@ -1,5 +1,7 @@
 # Скриншоты Phase 2A
 
+Список профилей в обеих темах и редактор PostgreSQL находятся в [галерее Phase 2F](phase-2f/README.md).
+
 Сравнение Data Sources до и после полировки и результат выбора CSV находятся в [галерее Data Sources](sources-polish/README.md).
 
 Финальные материалы, выровненные панели и пример активной кнопки поиска показаны в [галерее Spatial Edition для Data Sources](sources-materials/README.md).
