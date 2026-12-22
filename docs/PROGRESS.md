@@ -1,5 +1,9 @@
 # Прогресс QueryFlow
 
+## Phase 2G — Database Connectors
+
+В 2G.0 проверены исходные контракты, Windows-зависимости и границы доступа. Исходные 110 тестов Python прошли. [Контрольные точки](../Phase%202G/README.md) · [ADR 0011](decisions/0011-connection-probes.md)
+
 ## Phase 2F — Connection Manager
 
 В 2F.0 проверены исходные контракты и зафиксированы границы хранения профилей, секретов и выбора локальных файлов. [Контрольные точки](../Phase%202F/README.md) · [ADR 0010](decisions/0010-connection-profiles.md)
