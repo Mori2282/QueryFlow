@@ -8,7 +8,7 @@ QueryFlow — настольное рабочее пространство дл�
 
 ## Состояние проекта
 
-В Phase 3.4 добавлен внутренний SQL Guard. Ревизия 5 прошла независимую проверку для подмножества MVP и готова к интеграции с Query Executor. [Приёмка 3.4R](Phase%203/3.4R-acceptance.md) · [Контракт SQL Guard](docs/security/sql-guard.md)
+В Phase 3.4 принят внутренний SQL Guard revision 5. Phase 3.5 добавила внутренний Query Executor для локальной SQLite. Исполнение на PostgreSQL и SQL Server пока заблокировано. [Приёмка Guard](Phase%203/3.4R-acceptance.md) · [Границы Query Executor](Phase%203/3.5-query-executor.md)
 
 В блоке A Phase 3 доступен Schema Explorer. Он получает структуру выбранного источника, показывает таблицы, представления и связи и сохраняет разрешённые столбцы на текущий сеанс. SQLite и PostgreSQL проверены на синтетических источниках. Положительная интроспекция SQL Server ждёт разрешённого сервера. [Отчёты Phase 3](Phase%203/README.md) · [Нативные снимки](docs/screenshots/phase-3/README.md)
 

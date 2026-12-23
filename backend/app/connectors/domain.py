@@ -5,7 +5,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.connections.domain import Authentication, ConnectionKind, ProfileSettings
 from app.connectors.metadata import SchemaMetadata
@@ -42,6 +42,7 @@ class ProbeResult(BaseModel):
 
 class IntrospectionResult(ProbeResult):
     metadata: SchemaMetadata | None
+    sqlite_evidence: str | None = Field(default=None, repr=False)
 
 
 class ConnectorManifest(BaseModel):

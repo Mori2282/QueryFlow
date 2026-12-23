@@ -1,9 +1,10 @@
 import os
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
-from typing import Any
+from hashlib import sha256
+from typing import Any, BinaryIO
 
 from app.connections.domain import Authentication, ConnectionKind
 from app.connectors.domain import (
@@ -36,6 +37,21 @@ COLUMN_ORIGINS = {
     2: ColumnOrigin.COMPUTED,
     3: ColumnOrigin.COMPUTED,
 }
+MAX_EXECUTABLE_FILE = 64 * 1024 * 1024
+
+
+def sqlite_evidence(stream: BinaryIO, deadline: Deadline) -> str | None:
+    if os.fstat(stream.fileno()).st_size > MAX_EXECUTABLE_FILE:
+        return None
+    stream.seek(18)
+    if stream.read(2) != b"\x01\x01":
+        return None
+    stream.seek(0)
+    digest = sha256()
+    for chunk in iter(lambda: stream.read(64 * 1024), b""):
+        deadline.remaining()
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 class SqliteConnector:
@@ -47,7 +63,7 @@ class SqliteConnector:
 
     def check(self, target: ProbeInput, deadline: Deadline) -> None:
         with (
-            self._connection(target, deadline) as connection,
+            self.checked_connection(target, deadline) as connection,
             closing(
                 connection.execute("SELECT name FROM sqlite_schema LIMIT 1")
             ) as cursor,
@@ -55,13 +71,20 @@ class SqliteConnector:
             cursor.fetchone()
 
     def introspect(
-        self, target: ProbeInput, schema: str | None, deadline: Deadline
+        self,
+        target: ProbeInput,
+        schema: str | None,
+        deadline: Deadline,
+        *,
+        capture: Callable[[BinaryIO], None] | None = None,
     ) -> SchemaMetadata:
         if schema not in {None, "main"}:
             raise ProbeFailure(ProbeCode.PERMISSION_DENIED)
         relations: list[RelationMetadata] = []
         partial = False
-        with self._connection(target, deadline, metadata=True) as connection:
+        with self.checked_connection(
+            target, deadline, metadata=True, capture=capture
+        ) as connection:
             if schema is not None:
                 with closing(connection.execute("PRAGMA main.table_list")) as cursor:
                     for _, name, kind, _, without_rowid, strict in cursor:
@@ -192,16 +215,25 @@ class SqliteConnector:
         ), partial
 
     @contextmanager
-    def _connection(
-        self, target: ProbeInput, deadline: Deadline, *, metadata: bool = False
+    def checked_connection(
+        self,
+        target: ProbeInput,
+        deadline: Deadline,
+        *,
+        metadata: bool = False,
+        capture: Callable[[BinaryIO], None] | None = None,
+        opening: Deadline | None = None,
     ) -> Iterator[sqlite3.Connection]:
         path = target.path
         if path is None or target.identity is None:
             raise ProbeFailure(ProbeCode.FILE_RESELECT)
         if sys.platform != "win32":
             raise ProbeFailure(ProbeCode.INCOMPATIBLE)
+        opening = opening or deadline
         try:
+            opening.remaining()
             with LocalFiles().stable_file(path) as stream:
+                opening.remaining()
                 if file_identity(stream) != target.identity:
                     raise ProbeFailure(ProbeCode.FILE_CHANGED)
                 if not recognized(stream, SourceType.SQLITE, path.suffix.casefold()):
@@ -216,9 +248,12 @@ class SqliteConnector:
                     sqlite3.connect(
                         f"{path.as_uri()}?mode=ro&immutable=1",
                         uri=True,
-                        timeout=deadline.remaining(),
+                        timeout=opening.remaining(),
                     )
                 ) as connection:
+                    opening.remaining()
+                    if capture is not None:
+                        capture(stream)
                     connection.execute("PRAGMA query_only=ON")
                     connection.execute("PRAGMA trusted_schema=OFF")
                     connection.set_authorizer(

@@ -1,0 +1,92 @@
+from enum import StrEnum
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+)
+
+from app.connectors.domain import ProbeCode
+from app.sql_guard.contracts import UsedRelation, ValidationResult
+
+MAX_RESULTS = 8
+MAX_RESULT_BYTES = 512 * 1024
+MAX_QUERY_FRAME = 128 * 1024
+
+Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+Cell = str | int | float | None
+
+
+class ExecutionModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+
+class QueryLimits(ExecutionModel):
+    timeout_seconds: Annotated[StrictInt, Field(ge=1, le=30)] = 15
+    connection_timeout_seconds: Annotated[StrictInt, Field(ge=1, le=10)] = 5
+    rows: Annotated[StrictInt, Field(ge=1, le=1000)] = 1000
+    result_bytes: Annotated[StrictInt, Field(ge=256, le=MAX_RESULT_BYTES)] = (
+        MAX_RESULT_BYTES
+    )
+
+
+class QueryPreview(ExecutionModel):
+    validation: ValidationResult
+    canonical_sql: str | None = Field(repr=False)
+    parameters: tuple[()] = ()
+    limits: QueryLimits
+    expires_in_seconds: int
+
+
+class QueryConfirmation(ExecutionModel):
+    validation_id: UUID
+    source_id: UUID
+    query_version: Digest
+    canonical_version: Digest
+    parameters: tuple[()] = ()
+    consent: StrictBool
+
+
+class QueryCode(StrEnum):
+    CONFIRMATION_REQUIRED = "confirmation_required"
+    PREVIEW_EXPIRED = "preview_expired"
+    UNSUPPORTED_SOURCE = "unsupported_source"
+    STALE_SCOPE = "stale_scope"
+    BUSY = "busy"
+    CLOSED = "closed"
+    QUERY_FAILED = "query_failed"
+    RESULT_UNSUPPORTED = "result_unsupported"
+
+
+class QueryFailure(Exception):
+    def __init__(self, code: QueryCode) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class QueryResult(ExecutionModel):
+    code: ProbeCode | QueryCode
+    columns: tuple[str, ...] = ()
+    rows: tuple[tuple[Cell, ...], ...] = Field(default=(), repr=False)
+    truncated: bool = False
+
+
+class QueryJob(ExecutionModel):
+    id: UUID
+    result: QueryResult | None = None
+
+
+class SqliteQuery(ExecutionModel):
+    sql: Annotated[str, StringConstraints(min_length=1, max_length=16 * 1024)] = Field(
+        repr=False
+    )
+    canonical_version: Digest
+    evidence: Digest = Field(repr=False)
+    parameters: tuple[()] = ()
+    objects: Annotated[tuple[UsedRelation, ...], Field(max_length=64)]
+    limits: QueryLimits

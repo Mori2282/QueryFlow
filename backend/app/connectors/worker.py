@@ -3,26 +3,37 @@ import os
 import subprocess
 import sys
 import sysconfig
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event
 from time import monotonic
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
-from app.connections.domain import ProfileSettings
+from app.connections.domain import ConnectionKind, ProfileSettings
 from app.connectors.domain import (
     ConnectorRegistry,
     Deadline,
     IntrospectionResult,
     ProbeCode,
+    ProbeFailure,
     ProbeInput,
     ProbeResult,
 )
 from app.connectors.metadata import MAX_METADATA_BYTES, MetadataName
 from app.connectors.postgres import PostgresConnector
-from app.connectors.sqlite import SqliteConnector
+from app.connectors.sqlite import SqliteConnector, sqlite_evidence
 from app.connectors.sqlserver import SqlServerConnector
+from app.query_execution.contracts import (
+    MAX_QUERY_FRAME,
+    MAX_RESULT_BYTES,
+    QueryCode,
+    QueryFailure,
+    QueryResult,
+    SqliteQuery,
+)
+from app.query_execution.sqlite import execute_sqlite
 
 WORKER_FLAG = "--queryflow-probe-worker"
 MAX_INPUT = 16 * 1024
@@ -37,30 +48,74 @@ class _Payload(BaseModel):
     identity: str | None
     password: SecretStr | None
     expires: float
-    operation: Literal["probe", "metadata"] = "probe"
+    operation: Literal["probe", "metadata", "query"] = "probe"
     schema_name: MetadataName | None = None
+    query: SqliteQuery | None = None
+
+
+def _inspect_sqlite(
+    connector: SqliteConnector,
+    target: ProbeInput,
+    schema: str | None,
+    deadline: Deadline,
+) -> IntrospectionResult:
+    evidence = None
+
+    def capture(stream: BinaryIO) -> None:
+        nonlocal evidence
+        evidence = sqlite_evidence(stream, deadline)
+
+    try:
+        metadata = connector.introspect(
+            target, schema, deadline, capture=capture if schema == "main" else None
+        )
+        deadline.remaining()
+        return IntrospectionResult(
+            code=ProbeCode.OK, elapsed_ms=0, metadata=metadata, sqlite_evidence=evidence
+        )
+    except ProbeFailure as failure:
+        return IntrospectionResult(code=failure.code, elapsed_ms=0, metadata=None)
 
 
 def worker_main() -> int:
     try:
-        frame = sys.stdin.buffer.read(MAX_INPUT + 1)
-        if len(frame) > MAX_INPUT:
+        frame = sys.stdin.buffer.read(MAX_QUERY_FRAME + 1)
+        if len(frame) > MAX_QUERY_FRAME:
             return 1
         payload = _Payload.model_validate_json(frame)
         target = ProbeInput(
             payload.settings, payload.path, payload.identity, payload.password
         )
+        sqlite = SqliteConnector()
         registry = ConnectorRegistry(
-            (SqliteConnector(), PostgresConnector(), SqlServerConnector())
+            (sqlite, PostgresConnector(), SqlServerConnector())
         )
         deadline = Deadline(payload.expires, lambda: False)
-        result = (
-            registry.introspect(target, payload.schema_name, deadline)
-            if payload.operation == "metadata"
-            else registry.check(target, deadline)
-        )
+        result: ProbeResult | QueryResult
+        if payload.operation == "query":
+            if (
+                target.settings.kind is not ConnectionKind.SQLITE
+                or payload.query is None
+            ):
+                return 1
+            try:
+                result = execute_sqlite(target, payload.query, deadline)
+            except (ProbeFailure, QueryFailure) as failure:
+                result = QueryResult(code=failure.code)
+            except MemoryError:
+                result = QueryResult(code=QueryCode.RESULT_UNSUPPORTED)
+        elif len(frame) > MAX_INPUT:
+            return 1
+        elif payload.operation == "metadata":
+            result = (
+                _inspect_sqlite(sqlite, target, payload.schema_name, deadline)
+                if target.settings.kind is ConnectionKind.SQLITE
+                else registry.introspect(target, payload.schema_name, deadline)
+            )
+        else:
+            result = registry.check(target, deadline)
         output = result.model_dump_json().encode("utf-8")
-        if len(output) > MAX_METADATA_BYTES:
+        if len(output) > max(MAX_METADATA_BYTES, MAX_RESULT_BYTES):
             return 1
         sys.stdout.buffer.write(output)
         sys.stdout.buffer.flush()
@@ -118,9 +173,44 @@ def _run[T: ProbeResult](
 ) -> tuple[ProbeCode, int, T | None]:
     started = monotonic()
     expires = started + target.settings.timeout_seconds
+    code, result = _exchange(
+        target, cancelled.is_set, model, max_output, expires, operation, schema
+    )
+    return code, int((monotonic() - started) * 1000), result
+
+
+def run_query(
+    target: ProbeInput,
+    query: SqliteQuery,
+    interrupted: Callable[[], bool],
+    expires: float,
+) -> QueryResult:
+    code, result = _exchange(
+        target,
+        interrupted,
+        QueryResult,
+        query.limits.result_bytes,
+        expires,
+        "query",
+        None,
+        query,
+    )
+    return result if result is not None else QueryResult(code=code)
+
+
+def _exchange[T: BaseModel](
+    target: ProbeInput,
+    interrupted: Callable[[], bool],
+    model: type[T],
+    max_output: int,
+    expires: float,
+    operation: Literal["probe", "metadata", "query"],
+    schema: str | None,
+    query: SqliteQuery | None = None,
+) -> tuple[ProbeCode, T | None]:
     code = ProbeCode.INTERNAL_ERROR
     result = None
-    if not cancelled.is_set():
+    if not interrupted() and monotonic() < expires:
         frame = json.dumps(
             {
                 "settings": target.settings.model_dump(mode="json"),
@@ -132,9 +222,12 @@ def _run[T: ProbeResult](
                 "expires": expires,
                 "operation": operation,
                 "schema_name": schema,
+                "query": query.model_dump(mode="json") if query else None,
             },
             ensure_ascii=False,
         ).encode("utf-8")
+        if len(frame) > (MAX_QUERY_FRAME if query else MAX_INPUT):
+            return code, None
         environment = os.environ.copy()
         try:
             with subprocess.Popen(
@@ -149,7 +242,7 @@ def _run[T: ProbeResult](
             ) as child:
                 try:
                     pending: bytes | None = frame
-                    while not cancelled.is_set() and monotonic() < expires:
+                    while not interrupted() and monotonic() < expires:
                         try:
                             output, _ = child.communicate(
                                 pending,
@@ -162,7 +255,11 @@ def _run[T: ProbeResult](
                             code = ProbeCode.TIMEOUT
                         elif child.returncode == 0 and len(output) <= max_output:
                             result = model.model_validate_json(output)
-                            code = result.code
+                            code = (
+                                result.code
+                                if isinstance(result, ProbeResult)
+                                else ProbeCode.OK
+                            )
                         break
                     else:
                         code = ProbeCode.TIMEOUT
@@ -172,7 +269,9 @@ def _run[T: ProbeResult](
                         child.wait()
         except (OSError, ValidationError):
             code = ProbeCode.INTERNAL_ERROR
-    if cancelled.is_set():
+    elif monotonic() >= expires:
+        code = ProbeCode.TIMEOUT
+    if interrupted():
         code = ProbeCode.CANCELLED
         result = None
-    return code, int((monotonic() - started) * 1000), result
+    return code, result

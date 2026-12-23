@@ -101,6 +101,7 @@ class _Entry:
     version: ProbeVersion
     cancelled: Event = field(default_factory=Event)
     expires: float = 0
+    sqlite_evidence: str | None = field(default=None, repr=False)
 
 
 class SchemaCatalog:
@@ -140,9 +141,35 @@ class SchemaCatalog:
             entry = self._entries.get(source)
             if entry is not None:
                 entry.cancelled.set()
+                entry.sqlite_evidence = None
                 entry.state = CatalogState(
                     operation_id=entry.state.operation_id, status=CatalogStatus.STALE
                 )
+
+    def execution_snapshot(
+        self, source: UUID
+    ) -> tuple[CatalogSnapshot, str | None] | None:
+        with self._lock:
+            state = self.read(source)
+            if (
+                state is None
+                or state.status is not CatalogStatus.READY
+                or state.snapshot is None
+            ):
+                return None
+            return state.snapshot, self._entries[source].sqlite_evidence
+
+    def invalidate_execution_snapshot(
+        self, source: UUID, snapshot: CatalogSnapshot
+    ) -> None:
+        with self._lock:
+            entry = self._entries.get(source)
+            if (
+                entry is not None
+                and entry.state.snapshot is not None
+                and entry.state.snapshot.version == snapshot.version
+            ):
+                self.invalidate(source)
 
     def refresh(self, source: UUID, value: CatalogRefresh) -> CatalogState:
         if not value.consent:
@@ -181,7 +208,16 @@ class SchemaCatalog:
                 self._active = entry
                 self._worker = Thread(
                     target=self._complete,
-                    args=(source, entry, target, value.schema_name, prior),
+                    args=(
+                        source,
+                        entry,
+                        target,
+                        value.schema_name,
+                        prior,
+                        previous.sqlite_evidence
+                        if prior is not None and previous
+                        else None,
+                    ),
                     daemon=True,
                 )
                 try:
@@ -207,6 +243,7 @@ class SchemaCatalog:
         target: ProbeInput,
         schema: str | None,
         prior: CatalogSnapshot | None,
+        prior_evidence: str | None,
     ) -> None:
         try:
             result = self._run(target, schema, entry.cancelled)
@@ -229,7 +266,13 @@ class SchemaCatalog:
                     entry.state = self._failed(entry, ProbeCode.INTERNAL_ERROR)
                 else:
                     self._save(
-                        source, entry, target.settings.kind, result.metadata, prior
+                        source,
+                        entry,
+                        target.settings.kind,
+                        result.metadata,
+                        prior,
+                        result.sqlite_evidence,
+                        prior_evidence,
                     )
             except ProfileNotFound:
                 pass
@@ -246,8 +289,16 @@ class SchemaCatalog:
         dialect: ConnectionKind,
         metadata: SchemaMetadata,
         prior: CatalogSnapshot | None,
+        evidence: str | None = None,
+        prior_evidence: str | None = None,
     ) -> None:
-        same = prior is not None and prior.metadata == metadata and not metadata.partial
+        same = (
+            prior is not None
+            and prior.metadata == metadata
+            and prior_evidence == evidence
+            and not metadata.partial
+        )
+        entry.sqlite_evidence = evidence
         snapshot = CatalogSnapshot(
             source_id=source,
             profile_revision=entry.version[0],
@@ -264,7 +315,8 @@ class SchemaCatalog:
             operation_id=entry.state.operation_id,
             status=CatalogStatus.READY,
             snapshot=snapshot,
-            structure_changed=prior is not None and prior.metadata != metadata,
+            structure_changed=prior is not None
+            and (prior.metadata != metadata or prior_evidence != evidence),
         )
         entry.expires = monotonic() + CATALOG_TTL
 

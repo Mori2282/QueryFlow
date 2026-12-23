@@ -33,6 +33,7 @@ from app.connectors.jobs import ProbeJobs
 from app.discovery.domain import ProviderRegistry
 from app.discovery.jobs import DiscoveryJobs
 from app.discovery.providers import platform_registry
+from app.query_execution.service import QueryExecutor
 from app.storage import SettingsStore, StorageUnavailable
 
 
@@ -74,6 +75,7 @@ def create_app(
     )
     probes = ProbeJobs(connections)
     catalog = SchemaCatalog(connections)
+    queries = QueryExecutor(connections, catalog)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -85,6 +87,7 @@ def create_app(
             yield
         finally:
             try:
+                await asyncio.to_thread(queries.close)
                 await asyncio.gather(
                     discovery.close(),
                     asyncio.to_thread(probes.close),
@@ -109,6 +112,7 @@ def create_app(
         },
     )
     expected_host = f"127.0.0.1:{port}"
+    app.state.query_executor = queries
     expected_authorization = f"Bearer {token}".encode("ascii")
 
     @app.middleware("http")
