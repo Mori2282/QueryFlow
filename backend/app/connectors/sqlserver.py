@@ -18,6 +18,8 @@ from app.connectors.metadata import SchemaMetadata
 from app.connectors.server_metadata import SQLSERVER_METADATA, Rows, read_metadata
 
 DRIVER = "ODBC Driver 18 for SQL Server"
+# ODBC reports Schannel HRESULTs even when its diagnostic text is localized.
+UNTRUSTED_ROOT = "(-2146893019)"
 
 
 class OdbcCursor(Protocol):
@@ -93,7 +95,7 @@ def sqlserver_error(state: str, message: str) -> ProbeCode:
         return ProbeCode.AUTH_FAILED
     if any(
         signal in diagnostic
-        for signal in ("certificate", "ssl provider", "tls handshake")
+        for signal in ("certificate", "ssl provider", "tls handshake", UNTRUSTED_ROOT)
     ):
         return ProbeCode.TLS_ERROR
     if state in {"HYT00", "HYT01"}:

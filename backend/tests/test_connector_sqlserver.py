@@ -69,6 +69,7 @@ def test_odbc_dsn_uses_explicit_tcp_and_tls_with_source_specific_auth() -> None:
         ("28000", "login failed", ProbeCode.AUTH_FAILED),
         ("28000", "cannot open database (4060)", ProbeCode.DATABASE_NOT_FOUND),
         ("08001", "SSL Provider: certificate not trusted", ProbeCode.TLS_ERROR),
+        ("08001", "Неизвестный издатель (-2146893019)", ProbeCode.TLS_ERROR),
         ("HYT00", "", ProbeCode.TIMEOUT),
         ("08001", "", ProbeCode.SERVER_UNAVAILABLE),
     ],
