@@ -112,7 +112,7 @@ def test_empty_window_and_implicit_alias_have_stable_canonical_form(
     sql = "select sum(o.amount) over () as total from orders o; -- formatting"
     first = guard.validate(fixture.source, sql)
     assert first.canonical_sql is not None
-    assert "OVER ()" in first.canonical_sql
+    assert "over () as " in first.canonical_sql
     assert first.result.query_version == sha256(sql.encode("utf-8")).hexdigest()
     second = guard.validate(fixture.source, first.canonical_sql)
     assert second.canonical_sql == first.canonical_sql

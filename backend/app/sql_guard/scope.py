@@ -7,6 +7,7 @@ from sqlglot import exp
 from app.catalog import CatalogSnapshot
 from app.connections.domain import ConnectionKind
 from app.connectors.metadata import ColumnOrigin, RelationDependency, RelationKind
+from app.sql_guard.canonical import IdentifierEdit
 from app.sql_guard.contracts import BlockReason, RejectedQuery, UsedRelation
 
 ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
@@ -99,6 +100,7 @@ class ScopeBinder:
             item.relation: frozenset(item.columns) for item in snapshot.selection
         }
         self.accesses: dict[str, set[str]] = {}
+        self.edits: list[IdentifierEdit] = []
 
     def used_objects(self) -> tuple[UsedRelation, ...]:
         return tuple(
@@ -155,6 +157,17 @@ class ScopeBinder:
     def _quote(name: str) -> exp.Identifier:
         return exp.to_identifier(name, quoted=True)
 
+    def _bind_identifier(
+        self, node: exp.Expr, key: str, name: str, qualifier: str | None = None
+    ) -> None:
+        original = node.args.get(key)
+        if not isinstance(original, exp.Identifier):
+            raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+        self.edits.append(
+            IdentifierEdit(original, (qualifier, name) if qualifier else (name,))
+        )
+        node.set(key, self._quote(name))
+
     def _fields(self, names: Fields) -> dict[str, str]:
         fields: dict[str, str] = {}
         used: set[str] = set()
@@ -173,7 +186,7 @@ class ScopeBinder:
         if alias is None:
             return None
         name = self._identifier(alias.this)
-        alias.set("this", self._quote(name))
+        self._bind_identifier(alias, "this", name)
         return name
 
     def _physical(self, name: str) -> Relation:
@@ -218,6 +231,7 @@ class ScopeBinder:
         name = self._identifier(node.this)
         key = self._key(name)
         schema = node.args.get("db")
+        qualifier = None
         if schema is None and key in ctes:
             cte = ctes[key]
             if cte is None:
@@ -229,8 +243,12 @@ class ScopeBinder:
             ):
                 raise RejectedQuery(BlockReason.RELATION_NOT_ALLOWED)
             source = self._physical(name)
-            node.set("db", self._quote(self.schema))
-        node.set("this", self._quote(source.alias))
+            if schema is None:
+                qualifier = self.schema
+                node.set("db", self._quote(self.schema))
+            else:
+                self._bind_identifier(node, "db", self.schema)
+        self._bind_identifier(node, "this", source.alias, qualifier)
         alias = alias or source.alias
         return Relation(alias, source.fields, source.allowed, source.physical)
 
@@ -241,7 +259,7 @@ class ScopeBinder:
         key = self._key(name)
         table = node.args.get("table")
         if table is None and key in outputs:
-            node.set("this", self._quote(outputs[key]))
+            self._bind_identifier(node, "this", outputs[key])
             return
         if table is None:
             matches = [source for source in sources.values() if key in source.fields]
@@ -253,8 +271,17 @@ class ScopeBinder:
         column = source.fields.get(key) if source else None
         if source is None or column is None or column not in source.allowed:
             raise RejectedQuery(BlockReason.COLUMN_NOT_ALLOWED)
-        node.set("this", self._quote(self._trusted_name(column)))
-        node.set("table", self._quote(self._trusted_name(source.alias)))
+        source_name = self._trusted_name(source.alias)
+        self._bind_identifier(
+            node,
+            "this",
+            self._trusted_name(column),
+            source_name if table is None else None,
+        )
+        if table is None:
+            node.set("table", self._quote(source_name))
+        else:
+            self._bind_identifier(node, "table", source_name)
         if source.physical is not None:
             self.accesses[source.physical].add(column)
 
@@ -356,7 +383,7 @@ class ScopeBinder:
         for item in query.expressions:
             if isinstance(item, exp.Alias):
                 name = self._identifier(item.args.get("alias"))
-                item.set("alias", self._quote(name))
+                self._bind_identifier(item, "alias", name)
                 self._expr(item.this, sources, ctes)
                 fields.append(name)
             else:

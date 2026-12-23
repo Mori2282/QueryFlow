@@ -75,7 +75,12 @@ try {
 CREATE SCHEMA inventory;
 CREATE SCHEMA restricted;
 CREATE SCHEMA audit_shapes;
+CREATE SCHEMA r3_shapes;
 CREATE TABLE audit_shapes.plain (id INTEGER, derived INTEGER GENERATED ALWAYS AS (id + 1) STORED);
+CREATE TABLE r3_shapes.orders (id INTEGER, amount INTEGER);
+INSERT INTO r3_shapes.orders VALUES (1, 10), (2, 10), (3, 20);
+GRANT USAGE ON SCHEMA r3_shapes TO qf_reader;
+GRANT SELECT ON r3_shapes.orders TO qf_reader;
 CREATE TABLE audit_shapes.grouped (id INTEGER) PARTITION BY RANGE (id);
 CREATE TABLE audit_shapes.segment PARTITION OF audit_shapes.grouped DEFAULT;
 CREATE TABLE audit_shapes.root (id INTEGER);
@@ -98,7 +103,8 @@ GRANT SELECT (id, parent_id) ON inventory.child TO qf_reader;
     $env:QUERYFLOW_TEST_POSTGRES_PORT = "$port"
     Push-Location (Join-Path $root 'backend')
     try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py',
-        'tests/test_sql_guard.py::test_canonical_query_on_postgres_tls_fixture') }
+        'tests/test_sql_guard.py::test_canonical_query_on_postgres_tls_fixture',
+        'tests/test_guard_targeted_r3.py::test_postgres_original_and_canonical_return_expected_rows') }
     finally { Pop-Location }
     if ($Packaged) {
         Invoke-Checked $python @((Join-Path $root 'scripts/test-connection-sidecar.py'), '--postgres-port', "$port")

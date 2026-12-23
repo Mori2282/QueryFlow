@@ -2,10 +2,11 @@ from hashlib import sha256
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from sqlglot.errors import ErrorLevel, SqlglotError
+from sqlglot.errors import SqlglotError
 
 from app.catalog import CatalogSnapshot, CatalogState, CatalogStatus
 from app.connections.repository import ProfileNotFound
+from app.sql_guard.canonical import canonicalize
 from app.sql_guard.contracts import (
     BlockReason,
     GuardDecision,
@@ -15,11 +16,16 @@ from app.sql_guard.contracts import (
     ValidationStatus,
     ValidationWarning,
 )
-from app.sql_guard.grammar import DIALECTS, MAX_SQL_BYTES, parse_sql
+from app.sql_guard.grammar import (
+    ast_structure,
+    parse_sql,
+    require_source_shape,
+    validate_tree,
+)
 from app.sql_guard.scope import ScopeBinder
 from app.storage import StorageUnavailable
 
-GUARD_REVISION = 4
+GUARD_REVISION = 5
 
 
 class CatalogReader(Protocol):
@@ -51,27 +57,22 @@ class SqlGuard:
         try:
             if snapshot is None:
                 raise RejectedQuery(BlockReason.CATALOG_UNAVAILABLE)
-            binder = ScopeBinder(snapshot)
             kind = snapshot.dialect
-            ast = parse_sql(sql, kind)
+            ast, tokens = parse_sql(sql, kind)
+            validate_tree(ast, kind)
+            require_source_shape(sql, tokens, ast, kind)
+            binder = ScopeBinder(snapshot)
             binder.bind(ast)
-            rendered = ast.sql(
-                dialect=DIALECTS[kind],
-                comments=False,
-                unsupported_level=ErrorLevel.RAISE,
-            )
-            if len(rendered.encode("utf-8")) > MAX_SQL_BYTES:
-                raise RejectedQuery(BlockReason.QUERY_COMPLEXITY)
-            parsed_again = parse_sql(rendered, kind)
+            rendered = canonicalize(sql, tokens, binder.edits, kind)
+            parsed_again, rendered_tokens = parse_sql(rendered, kind)
+            validate_tree(parsed_again, kind)
+            require_source_shape(rendered, rendered_tokens, parsed_again, kind)
+            if ast_structure(parsed_again) != ast_structure(ast):
+                raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
             rebound = ScopeBinder(snapshot)
             rebound.bind(parsed_again)
             if (
-                parsed_again.sql(
-                    dialect=DIALECTS[kind],
-                    comments=False,
-                    unsupported_level=ErrorLevel.RAISE,
-                )
-                != rendered
+                canonicalize(rendered, rendered_tokens, rebound.edits, kind) != rendered
                 or binder.used_objects() != rebound.used_objects()
             ):
                 raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)

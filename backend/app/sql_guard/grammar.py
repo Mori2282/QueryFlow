@@ -3,11 +3,12 @@ from collections.abc import Callable, Collection
 
 from sqlglot import Dialect, exp
 from sqlglot.errors import ErrorLevel, ParseError, TokenError
+from sqlglot.generators.tsql import TSQLGenerator
 from sqlglot.parser import Parser
 from sqlglot.parsers.postgres import PostgresParser
 from sqlglot.parsers.sqlite import SQLiteParser
 from sqlglot.parsers.tsql import TSQLParser
-from sqlglot.tokenizer_core import TokenType
+from sqlglot.tokenizer_core import Token, TokenType
 
 from app.connections.domain import ConnectionKind
 from app.sql_guard.contracts import BlockReason, RejectedQuery
@@ -33,6 +34,25 @@ REQUIRED_LIST_PREFIXES = frozenset(
 CLAUSE_ALIAS_BOUNDARIES = frozenset(
     {TokenType.LIMIT, TokenType.OFFSET, TokenType.WINDOW}
 )
+CLAUSE_WORDS = frozenset(
+    {
+        "GROUP",
+        "ORDER",
+        "PARTITION",
+        "BY",
+        "OVER",
+        "WINDOW",
+        "LIMIT",
+        "OFFSET",
+        "FETCH",
+        "NULLS",
+        "FIRST",
+        "LAST",
+        "FILTER",
+        "WITHIN",
+    }
+)
+IDENTIFIERS = frozenset({TokenType.VAR, TokenType.IDENTIFIER})
 
 
 class StrictQueryParser(Parser):
@@ -57,30 +77,47 @@ class StrictQueryParser(Parser):
 
         return super()._parse_csv(parse_item, sep=sep)
 
-    def _require_explicit_alias_name(self) -> None:
-        # After AS, SQLGlot can consume a clause keyword as an identifier or
-        # return the unaliased node at EOF. Require an identifier token here.
-        if self._curr.token_type == TokenType.ALIAS and self._next.token_type not in {
-            TokenType.VAR,
-            TokenType.IDENTIFIER,
-        }:
-            raise RejectedQuery(BlockReason.INVALID_SQL)
+    @staticmethod
+    def _is_alias_name(token: Token) -> bool:
+        return token.token_type in IDENTIFIERS and (
+            token.token_type == TokenType.IDENTIFIER
+            or token.text.upper() not in CLAUSE_WORDS
+        )
+
+    def _may_parse_alias(self) -> bool:
+        if self._curr.token_type == TokenType.ALIAS:
+            if not self._is_alias_name(self._next):
+                raise RejectedQuery(BlockReason.INVALID_SQL)
+            return True
+        return (
+            self._curr.token_type not in CLAUSE_ALIAS_BOUNDARIES
+            and self._is_alias_name(self._curr)
+        )
 
     def _parse_alias(
         self, this: exp.Expr | None, explicit: bool = False
     ) -> exp.Expr | None:
-        if self._curr.token_type in CLAUSE_ALIAS_BOUNDARIES:
+        if not self._may_parse_alias():
             return this
-        self._require_explicit_alias_name()
         return super()._parse_alias(this, explicit=explicit)
 
     def _parse_table_alias(
         self, alias_tokens: Collection[TokenType] | None = None
     ) -> exp.TableAlias | None:
-        if self._curr.token_type in CLAUSE_ALIAS_BOUNDARIES:
+        if not self._may_parse_alias():
             return None
-        self._require_explicit_alias_name()
         return super()._parse_table_alias(alias_tokens)
+
+    def _parse_window(
+        self, this: exp.Expr | None, alias: bool = False
+    ) -> exp.Expr | None:
+        if (
+            not alias
+            and self._curr.token_type == TokenType.OVER
+            and self._next.token_type != TokenType.L_PAREN
+        ):
+            raise RejectedQuery(BlockReason.INVALID_SQL)
+        return super()._parse_window(this, alias)
 
 
 class GuardSQLiteParser(StrictQueryParser, SQLiteParser):
@@ -197,7 +234,7 @@ FUNCTIONS = {
 }
 
 
-def parse_sql(sql: str, kind: ConnectionKind) -> exp.Expr:
+def parse_sql(sql: str, kind: ConnectionKind) -> tuple[exp.Expr, list[Token]]:
     if not sql or "\0" in sql:
         raise RejectedQuery(BlockReason.INVALID_SQL)
     if len(sql) > MAX_SQL_BYTES or len(sql.encode("utf-8")) > MAX_SQL_BYTES:
@@ -209,6 +246,10 @@ def parse_sql(sql: str, kind: ConnectionKind) -> exp.Expr:
             raise RejectedQuery(BlockReason.QUERY_COMPLEXITY)
         depth = 0
         for index, token in enumerate(tokens):
+            if any(
+                comment.lstrip().startswith(("+", "!")) for comment in token.comments
+            ):
+                raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
             if token.token_type == TokenType.SEMICOLON and index != len(tokens) - 1:
                 raise RejectedQuery(BlockReason.MULTIPLE_STATEMENTS)
             if token.token_type == TokenType.L_PAREN:
@@ -236,8 +277,104 @@ def parse_sql(sql: str, kind: ConnectionKind) -> exp.Expr:
     ast = parsed[0]
     if type(ast) not in {exp.Select, exp.Union}:
         raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
-    validate_tree(ast, kind)
-    return ast
+    return ast, tokens
+
+
+class TokenCheckTSQLGenerator(TSQLGenerator):
+    # Native T-SQL accepts named projections in derived queries without adding
+    # aliases to bare columns. Audit the parse without cross-dialect rewrites.
+    TRANSFORMS = {
+        node: transform
+        for node, transform in TSQLGenerator.TRANSFORMS.items()
+        if node not in {exp.CTE, exp.Subquery}
+    }
+
+
+KEYWORD_LISTS = {TokenType.GROUP_BY, TokenType.ORDER_BY, TokenType.PARTITION_BY}
+FUNCTION_NAMES = frozenset(node.sql_name() for node in AGGREGATES | RANKING | SCALARS)
+
+
+def _token_shape(
+    sql: str, tokens: list[Token], kind: ConnectionKind, implicit_aliases: set[int]
+) -> list[tuple[TokenType, str]]:
+    shape: list[tuple[TokenType, str]] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        token_type = token.token_type
+        spelling = sql[token.start : token.end + 1]
+        if token.start in implicit_aliases:
+            shape.append((TokenType.ALIAS, "AS"))
+        if (
+            kind is ConnectionKind.SQL_SERVER
+            and token_type == TokenType.TOP
+            and [part.token_type for part in tokens[index + 1 : index + 4]]
+            == [TokenType.L_PAREN, TokenType.NUMBER, TokenType.R_PAREN]
+        ):
+            number = tokens[index + 2]
+            shape.extend(
+                (
+                    (TokenType.TOP, "TOP"),
+                    (TokenType.NUMBER, sql[number.start : number.end + 1]),
+                )
+            )
+            index += 4
+            continue
+        if token_type in KEYWORD_LISTS:
+            spelling = " ".join(spelling.split())
+        if token_type == TokenType.NEQ and spelling in {"!=", "<>"}:
+            spelling = "<>"
+        elif (
+            token_type == TokenType.VAR
+            and spelling.isascii()
+            and spelling.upper() in FUNCTION_NAMES
+            and index + 1 < len(tokens)
+            and tokens[index + 1].token_type == TokenType.L_PAREN
+        ):
+            spelling = spelling.upper()
+        elif token_type not in IDENTIFIERS | {TokenType.STRING, TokenType.NUMBER}:
+            # Only ASCII keywords are case insensitive. Keep raw literal and
+            # identifier spellings to detect token substitutions or fusion.
+            if spelling.isascii() and all(
+                char.isalpha() or char == " " for char in spelling
+            ):
+                spelling = spelling.upper()
+        shape.append((token_type, spelling))
+        index += 1
+    return shape
+
+
+def require_source_shape(
+    sql: str, tokens: list[Token], ast: exp.Expr, kind: ConnectionKind
+) -> None:
+    """Reject loss of input syntax before schema binding or name rewriting."""
+    dialect = Dialect.get_or_raise(DIALECTS[kind])
+    generator_type = (
+        TokenCheckTSQLGenerator
+        if kind is ConnectionKind.SQL_SERVER
+        else dialect.generator_class
+    )
+    rendered = generator_type(
+        dialect=dialect, comments=False, unsupported_level=ErrorLevel.RAISE
+    ).generate(ast)
+    explicit = {
+        token.start
+        for previous, token in zip(tokens, tokens[1:], strict=False)
+        if previous.token_type == TokenType.ALIAS
+    }
+    implicit_aliases: set[int] = set()
+    for alias in ast.find_all(exp.Alias, exp.TableAlias):
+        if isinstance(alias.parent, exp.CTE):
+            continue
+        name = alias.args.get("alias") if isinstance(alias, exp.Alias) else alias.this
+        if isinstance(name, exp.Identifier):
+            start = name.meta.get("start")
+            if isinstance(start, int) and start not in explicit:
+                implicit_aliases.add(start)
+    if _token_shape(sql, tokens, kind, implicit_aliases) != _token_shape(
+        rendered, dialect.tokenize(rendered), kind, set()
+    ):
+        raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
 
 
 def validate_tree(ast: exp.Expr, kind: ConnectionKind) -> None:
@@ -274,6 +411,28 @@ def validate_tree(ast: exp.Expr, kind: ConnectionKind) -> None:
             node.args.get("query") or node.expressions
         ):
             raise RejectedQuery(BlockReason.INVALID_SQL)
+        if (
+            kind is ConnectionKind.SQL_SERVER
+            and isinstance(node, exp.Count)
+            and node.args.get("big_int")
+        ):
+            raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+        if isinstance(node, exp.Distinct):
+            parent = node.parent
+            if isinstance(parent, exp.Select) and parent.args.get("distinct") is node:
+                if node.expressions:
+                    raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+            elif (
+                type(parent) in AGGREGATES
+                and parent is not None
+                and parent.this is node
+            ):
+                if len(node.expressions) != 1:
+                    raise RejectedQuery(BlockReason.INVALID_SQL)
+                if isinstance(parent.parent, exp.Window):
+                    raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+            else:
+                raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
         if isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count):
             raise RejectedQuery(BlockReason.WILDCARD_NOT_ALLOWED)
         if (
@@ -295,11 +454,12 @@ def validate_tree(ast: exp.Expr, kind: ConnectionKind) -> None:
             ):
                 raise RejectedQuery(BlockReason.ROW_LIMIT)
         if isinstance(node, exp.Join):
-            if (
-                node.side not in {"", "LEFT"}
-                or node.kind not in {"", "INNER", "OUTER"}
-                or not node.args.get("on")
-            ):
+            if (node.side, node.kind) not in {
+                ("", ""),
+                ("", "INNER"),
+                ("LEFT", ""),
+                ("LEFT", "OUTER"),
+            } or not node.args.get("on"):
                 raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
         if isinstance(node, exp.Window):
             if (
@@ -311,3 +471,12 @@ def validate_tree(ast: exp.Expr, kind: ConnectionKind) -> None:
         if type(node) in RANKING and not isinstance(node.parent, exp.Window):
             raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
         pending.extend((child, depth + 1) for child in node.iter_expressions())
+
+
+def ast_structure(value: object) -> object:
+    """Compare exact AST arguments without SQLGlot's hash-based equality."""
+    if isinstance(value, exp.Expr):
+        return type(value), {key: ast_structure(arg) for key, arg in value.args.items()}
+    if isinstance(value, list):
+        return tuple(ast_structure(item) for item in value)
+    return type(value), value
