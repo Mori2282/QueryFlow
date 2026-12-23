@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from sqlglot import Dialect, exp
 from sqlglot.errors import ErrorLevel, ParseError, TokenError
@@ -27,36 +27,89 @@ DIALECTS = {
 }
 
 
-class StrictListParser(Parser):
+REQUIRED_LIST_PREFIXES = frozenset(
+    {TokenType.SELECT, TokenType.GROUP_BY, TokenType.ORDER_BY, TokenType.PARTITION_BY}
+)
+CLAUSE_ALIAS_BOUNDARIES = frozenset(
+    {TokenType.LIMIT, TokenType.OFFSET, TokenType.WINDOW}
+)
+
+
+class StrictQueryParser(Parser):
+    # Keep missing JOIN predicates visible to Guard's required-ON rule.
+    ADD_JOIN_ON_TRUE = False
+    OPTIONAL_ALIAS_TOKEN_CTE = False
+
     def _parse_csv[T](
         self, parse_method: Callable[[], T | None], sep: TokenType = TokenType.COMMA
     ) -> list[T]:
-        # SQLGlot 30.41.0 otherwise discards empty items before building the AST.
-        has_item = False
+        # A token introducing a clause commits the parser to at least one item.
+        required = self._prev.token_type in REQUIRED_LIST_PREFIXES
         called = False
 
         def parse_item() -> T | None:
-            nonlocal has_item, called
+            nonlocal called
             item = parse_method()
-            if called and (not has_item or item is None):
+            if item is None and (required or called or self._curr.token_type == sep):
                 raise RejectedQuery(BlockReason.INVALID_SQL)
             called = True
-            has_item = item is not None
             return item
 
         return super()._parse_csv(parse_item, sep=sep)
 
+    def _require_explicit_alias_name(self) -> None:
+        # After AS, SQLGlot can consume a clause keyword as an identifier or
+        # return the unaliased node at EOF. Require an identifier token here.
+        if self._curr.token_type == TokenType.ALIAS and self._next.token_type not in {
+            TokenType.VAR,
+            TokenType.IDENTIFIER,
+        }:
+            raise RejectedQuery(BlockReason.INVALID_SQL)
 
-class GuardSQLiteParser(StrictListParser, SQLiteParser):
+    def _parse_alias(
+        self, this: exp.Expr | None, explicit: bool = False
+    ) -> exp.Expr | None:
+        if self._curr.token_type in CLAUSE_ALIAS_BOUNDARIES:
+            return this
+        self._require_explicit_alias_name()
+        return super()._parse_alias(this, explicit=explicit)
+
+    def _parse_table_alias(
+        self, alias_tokens: Collection[TokenType] | None = None
+    ) -> exp.TableAlias | None:
+        if self._curr.token_type in CLAUSE_ALIAS_BOUNDARIES:
+            return None
+        self._require_explicit_alias_name()
+        return super()._parse_table_alias(alias_tokens)
+
+
+class GuardSQLiteParser(StrictQueryParser, SQLiteParser):
     pass
 
 
-class GuardPostgresParser(StrictListParser, PostgresParser):
+class GuardPostgresParser(StrictQueryParser, PostgresParser):
     pass
 
 
-class GuardTSQLParser(StrictListParser, TSQLParser):
-    pass
+class GuardTSQLParser(StrictQueryParser, TSQLParser):
+    def _parse_limit(
+        self,
+        this: exp.Expr | None = None,
+        top: bool = False,
+        skip_limit_token: bool = False,
+    ) -> exp.Expr | None:
+        if self._curr.token_type == TokenType.LIMIT:
+            raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+        return super()._parse_limit(this, top=top, skip_limit_token=skip_limit_token)
+
+    def _match_text_seq(self, *texts: str, advance: bool = True) -> bool:
+        # T-SQL has no explicit NULLS ordering clause. SQLGlot can erase it
+        # when it agrees with the dialect's default ordering.
+        if texts in {("NULLS", "FIRST"), ("NULLS", "LAST")} and super()._match_text_seq(
+            *texts, advance=False
+        ):
+            raise RejectedQuery(BlockReason.UNSUPPORTED_SYNTAX)
+        return super()._match_text_seq(*texts, advance=advance)
 
 
 PARSERS = {
@@ -164,6 +217,10 @@ def parse_sql(sql: str, kind: ConnectionKind) -> exp.Expr:
                     raise RejectedQuery(BlockReason.QUERY_COMPLEXITY)
             elif token.token_type == TokenType.R_PAREN:
                 depth -= 1
+                if depth < 0:
+                    raise RejectedQuery(BlockReason.INVALID_SQL)
+        if depth:
+            raise RejectedQuery(BlockReason.INVALID_SQL)
         # A comment on the terminator can otherwise produce a second parser node.
         if tokens and tokens[-1].token_type == TokenType.SEMICOLON:
             tokens.pop()

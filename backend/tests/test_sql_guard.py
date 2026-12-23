@@ -555,6 +555,19 @@ def test_canonical_query_on_postgres_tls_fixture() -> None:
     assert guard.validate(
         fixture.source, "SELECT derived FROM plain"
     ).result.reasons == (BlockReason.COLUMN_NOT_ALLOWED,)
+    window_sql = (
+        "SELECT SUM(p.id) OVER (PARTITION BY p.id) AS total "
+        "FROM audit_shapes.plain AS p"
+    )
+    window = guard.validate(fixture.source, window_sql)
+    assert window.canonical_sql is not None
+    with connector._connection(
+        target, Deadline(monotonic() + 8, lambda: False)
+    ) as connection:
+        for text in (window_sql, window.canonical_sql):
+            with closing(connection.execute(text)) as rows:
+                assert rows.fetchall() == [(7,)]
+
     readable = guard.validate(fixture.source, "SELECT id FROM plain")
     assert readable.canonical_sql is not None
     with (
