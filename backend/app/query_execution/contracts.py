@@ -81,7 +81,7 @@ class QueryJob(ExecutionModel):
     result: QueryResult | None = None
 
 
-class SqliteQuery(ExecutionModel):
+class VerifiedQuery(ExecutionModel):
     sql: Annotated[str, StringConstraints(min_length=1, max_length=16 * 1024)] = Field(
         repr=False
     )

@@ -37,7 +37,7 @@ from app.query_execution.contracts import (
     QueryLimits,
     QueryPreview,
     QueryResult,
-    SqliteQuery,
+    VerifiedQuery,
 )
 from app.query_execution.service import QueryExecutor
 from app.storage import SettingsStore
@@ -250,7 +250,7 @@ def test_two_workers_cancel_and_stop_on_scope_revocation(
 
     def run(
         _: ProbeInput,
-        _query: SqliteQuery,
+        _query: VerifiedQuery,
         interrupted: Callable[[], bool],
         expires: float,
     ) -> QueryResult:

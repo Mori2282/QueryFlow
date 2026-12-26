@@ -101,7 +101,7 @@ class _Entry:
     version: ProbeVersion
     cancelled: Event = field(default_factory=Event)
     expires: float = 0
-    sqlite_evidence: str | None = field(default=None, repr=False)
+    execution_evidence: str | None = field(default=None, repr=False)
 
 
 class SchemaCatalog:
@@ -141,7 +141,7 @@ class SchemaCatalog:
             entry = self._entries.get(source)
             if entry is not None:
                 entry.cancelled.set()
-                entry.sqlite_evidence = None
+                entry.execution_evidence = None
                 entry.state = CatalogState(
                     operation_id=entry.state.operation_id, status=CatalogStatus.STALE
                 )
@@ -157,7 +157,7 @@ class SchemaCatalog:
                 or state.snapshot is None
             ):
                 return None
-            return state.snapshot, self._entries[source].sqlite_evidence
+            return state.snapshot, self._entries[source].execution_evidence
 
     def invalidate_execution_snapshot(
         self, source: UUID, snapshot: CatalogSnapshot
@@ -214,7 +214,7 @@ class SchemaCatalog:
                         target,
                         value.schema_name,
                         prior,
-                        previous.sqlite_evidence
+                        previous.execution_evidence
                         if prior is not None and previous
                         else None,
                     ),
@@ -271,7 +271,7 @@ class SchemaCatalog:
                         target.settings.kind,
                         result.metadata,
                         prior,
-                        result.sqlite_evidence,
+                        result.execution_evidence,
                         prior_evidence,
                     )
             except ProfileNotFound:
@@ -298,7 +298,7 @@ class SchemaCatalog:
             and prior_evidence == evidence
             and not metadata.partial
         )
-        entry.sqlite_evidence = evidence
+        entry.execution_evidence = evidence
         snapshot = CatalogSnapshot(
             source_id=source,
             profile_revision=entry.version[0],

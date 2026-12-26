@@ -116,6 +116,7 @@ def test_introspection_respects_postgres_select_and_schema_permissions() -> None
     )
     result = run_introspection(target, "inventory", Event())
     assert result.code is ProbeCode.OK
+    assert result.execution_evidence is None  # No DBA barrier on qf_fixture.
     assert result.metadata is not None and not result.metadata.partial
     relations = {row.name: row for row in result.metadata.relations}
     assert set(relations) == {"parent", "child", "child_view"}

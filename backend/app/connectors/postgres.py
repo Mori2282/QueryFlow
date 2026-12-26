@@ -13,6 +13,7 @@ from app.connectors.domain import (
     ProbeInput,
 )
 from app.connectors.metadata import SchemaMetadata
+from app.connectors.postgres_policy import acquire_barrier, evidence
 from app.connectors.server_metadata import POSTGRES_METADATA, Rows, read_metadata
 
 if TYPE_CHECKING:
@@ -65,32 +66,47 @@ class PostgresConnector:
     def introspect(
         self, target: ProbeInput, schema: str | None, deadline: Deadline
     ) -> SchemaMetadata:
-        assert target.settings.database is not None
-        with self._connection(target, deadline) as connection, connection.transaction():
-            from psycopg import Error
+        return self.inspect(target, schema, deadline)[0]
 
-            with closing(
-                connection.execute(
-                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
-                )
-            ):
-                pass
-
-            def read(query: str, values: tuple[object, ...]) -> Rows:
-                try:
-                    with closing(connection.execute(query, values)) as cursor:
-                        return cursor.fetchall()
-                except Error as error:
-                    if (
-                        postgres_error(error.sqlstate, str(error))
-                        is ProbeCode.PERMISSION_DENIED
-                    ):
-                        raise ProbeFailure(ProbeCode.PERMISSION_DENIED) from None
-                    raise
-
-            return read_metadata(
-                read, POSTGRES_METADATA, target.settings.database, schema, deadline
+    def inspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> tuple[SchemaMetadata, str | None]:
+        with self._connection(target, deadline) as db, db.transaction():
+            db.execute(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+            ).close()
+            protected = (
+                schema is not None
+                and target.settings.tls is TlsVerification.FULL
+                and acquire_barrier(db)
             )
+            metadata = self.metadata(db, target, schema, deadline)
+            return metadata, evidence(db, metadata) if protected else None
+
+    @staticmethod
+    def metadata(
+        db: "Connection[tuple[Any, ...]]",
+        target: ProbeInput,
+        schema: str | None,
+        deadline: Deadline,
+    ) -> SchemaMetadata:
+        from psycopg import Error
+
+        assert target.settings.database is not None
+
+        def read(query: str, values: tuple[object, ...]) -> Rows:
+            deadline.remaining()
+            try:
+                with db.execute(query, values) as cursor:
+                    return cursor.fetchall()
+            except Error as error:
+                if error.sqlstate == "42501":
+                    raise ProbeFailure(ProbeCode.PERMISSION_DENIED) from None
+                raise
+
+        return read_metadata(
+            read, POSTGRES_METADATA, target.settings.database, schema, deadline
+        )
 
     @contextmanager
     def _connection(
@@ -143,6 +159,7 @@ class PostgresConnector:
                     autocommit=True,
                 )
             ) as connection:
+                deadline.remaining()
                 yield connection
         except psycopg.Error as error:
             deadline.remaining()

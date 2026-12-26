@@ -1,7 +1,8 @@
 param(
     [string]$PostgresBin = 'C:/Program Files/PostgreSQL/17/bin',
     [string]$OpenSsl = 'C:/Program Files/Git/usr/bin/openssl.exe',
-    [switch]$Packaged
+    [switch]$Packaged,
+    [switch]$ExecutorWorker
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,8 +27,13 @@ $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
 try { $port = $listener.LocalEndpoint.Port }
 finally { $listener.Stop() }
-[IO.File]::WriteAllText($passwordFile, 'fixture-owner' + [Environment]::NewLine)
-Invoke-Checked $initdb @('-D', $data, '-U', 'qf_owner', '--auth=scram-sha-256', '--encoding=UTF8', '--no-locale', "--pwfile=$passwordFile")
+$ownerPassword = [Guid]::NewGuid().ToString('N')
+[IO.File]::WriteAllText($passwordFile, $ownerPassword + [Environment]::NewLine)
+try {
+    Invoke-Checked $initdb @('-D', $data, '-U', 'qf_owner', '--auth=scram-sha-256', '--encoding=UTF8', '--no-locale', "--pwfile=$passwordFile")
+} finally {
+    [IO.File]::WriteAllText($passwordFile, '')
+}
 
 $config = Join-Path $fixture.FullName 'fixture-tls.cnf'
 @'
@@ -47,11 +53,13 @@ $certificate = Join-Path $data 'server.crt'
 Invoke-Checked $OpenSsl @('req', '-config', $config, '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
     '-keyout', (Join-Path $data 'server.key'), '-out', $certificate)
 Add-Content -LiteralPath (Join-Path $data 'postgresql.conf') -Value @"
-listen_addresses = '127.0.0.1'
+listen_addresses = '127.0.0.1,::1'
 port = $port
 ssl = on
+queryflow.fixture = '$($fixture.Name)'
 "@
-'hostssl all all 127.0.0.1/32 scram-sha-256' | Set-Content -LiteralPath (Join-Path $data 'pg_hba.conf') -Encoding ascii
+@('hostssl all all 127.0.0.1/32 scram-sha-256', 'hostssl all all ::1/128 scram-sha-256') |
+    Set-Content -LiteralPath (Join-Path $data 'pg_hba.conf') -Encoding ascii
 
 $envNames = @('PGPASSWORD','PGSSLMODE','PGSSLROOTCERT','QUERYFLOW_TEST_POSTGRES_PORT')
 $previous = @{}
@@ -61,13 +69,14 @@ $started = $false
 try {
     Invoke-Checked $pgctl @('-D', $data, '-l', (Join-Path $fixture.FullName 'postgres.log'), '-w', 'start')
     $started = $true
-    $env:PGPASSWORD = 'fixture-owner'
+    $env:PGPASSWORD = $ownerPassword
     $env:PGSSLMODE = 'verify-full'
     $env:PGSSLROOTCERT = $certificate
     $params = @('-X', '-v', 'ON_ERROR_STOP=1', '-h', 'localhost', '-p', "$port", '-U', 'qf_owner', '-d', 'postgres')
     Invoke-Checked $psql ($params + @(
         '-c', "CREATE ROLE qf_reader LOGIN PASSWORD 'fixture-reader'",
         '-c', 'CREATE DATABASE qf_fixture',
+        '-c', 'CREATE DATABASE qf_execution',
         '-c', 'CREATE DATABASE qf_denied',
         '-c', 'REVOKE CONNECT ON DATABASE qf_denied FROM PUBLIC'
     ))
@@ -100,13 +109,40 @@ GRANT USAGE ON SCHEMA inventory TO qf_reader;
 GRANT SELECT ON inventory.parent, inventory.child_view TO qf_reader;
 GRANT SELECT (id, parent_id) ON inventory.child TO qf_reader;
 '@))
+    Invoke-Checked $psql ($params + @('-d', 'qf_execution', '-c', @'
+REVOKE TEMP ON DATABASE qf_execution FROM PUBLIC;
+CREATE SCHEMA analytics;
+CREATE SEQUENCE analytics.sequence_probe;
+CREATE TABLE analytics.orders(id integer PRIMARY KEY, amount integer, label varchar(128));
+INSERT INTO analytics.orders VALUES (1,10,'one'),(2,10,'two'),(3,20,'three');
+CREATE TABLE analytics.series(id integer);
+INSERT INTO analytics.series SELECT generate_series(1,10000);
+GRANT USAGE ON SCHEMA analytics TO qf_reader;
+GRANT SELECT ON analytics.orders, analytics.series TO qf_reader;
+'@, '-f', (Join-Path $root 'scripts/postgres-executor-barrier.sql')))
     $env:QUERYFLOW_TEST_POSTGRES_PORT = "$port"
     Push-Location (Join-Path $root 'backend')
     try { Invoke-Checked $python @('-m', 'pytest', '-q', 'tests/test_connector_postgres.py',
+        'tests/test_postgres_executor.py',
         'tests/test_sql_guard.py::test_canonical_query_on_postgres_tls_fixture',
-        'tests/test_guard_targeted_r3.py::test_postgres_original_and_canonical_return_expected_rows') }
+        'tests/test_guard_targeted_r3.py::test_postgres_original_and_canonical_return_expected_rows')
+        if ($ExecutorWorker) {
+            $binary = Join-Path $root 'dist/check-postgres-executor/queryflow-backend.exe'
+            if (!(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Build the executor worker first' }
+            Invoke-Checked $python @('-c', @'
+import sys
+import pytest
+from app.connectors import worker
+binary = sys.argv[1]
+worker._command = lambda environment: [binary, worker.WORKER_FLAG]
+raise SystemExit(pytest.main(["-q", "tests/test_postgres_executor.py::test_confirmed_query",
+                              "tests/test_postgres_executor.py::test_real_ddl_barrier_and_server_cleanup"]))
+'@, $binary)
+        }
+    }
     finally { Pop-Location }
     if ($Packaged) {
+        $env:PGPASSWORD = $null
         Invoke-Checked $python @((Join-Path $root 'scripts/test-connection-sidecar.py'), '--postgres-port', "$port")
     }
 } finally {

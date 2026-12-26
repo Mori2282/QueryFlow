@@ -42,7 +42,7 @@ class ProbeResult(BaseModel):
 
 class IntrospectionResult(ProbeResult):
     metadata: SchemaMetadata | None
-    sqlite_evidence: str | None = Field(default=None, repr=False)
+    execution_evidence: str | None = Field(default=None, repr=False)
 
 
 class ConnectorManifest(BaseModel):

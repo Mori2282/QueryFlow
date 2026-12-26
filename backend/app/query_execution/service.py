@@ -20,7 +20,7 @@ from app.query_execution.contracts import (
     QueryLimits,
     QueryPreview,
     QueryResult,
-    SqliteQuery,
+    VerifiedQuery,
 )
 from app.sql_guard.contracts import ValidationResult, ValidationStatus
 from app.sql_guard.service import SqlGuard
@@ -36,7 +36,7 @@ RESULT_TTL = 120
 class _Prepared:
     validation: ValidationResult
     snapshot: CatalogSnapshot
-    query: SqliteQuery = field(repr=False)
+    query: VerifiedQuery = field(repr=False)
     expires: float
 
 
@@ -59,7 +59,7 @@ class QueryExecutor:
         catalog: SchemaCatalog,
         *,
         run: Callable[
-            [ProbeInput, SqliteQuery, Callable[[], bool], float], QueryResult
+            [ProbeInput, VerifiedQuery, Callable[[], bool], float], QueryResult
         ] = run_query,
     ) -> None:
         self._profiles = profiles
@@ -80,7 +80,10 @@ class QueryExecutor:
         if state is None:
             raise QueryFailure(QueryCode.STALE_SCOPE)
         snapshot, evidence = state
-        if snapshot.dialect is not ConnectionKind.SQLITE or evidence is None:
+        if (
+            snapshot.dialect not in (ConnectionKind.SQLITE, ConnectionKind.POSTGRESQL)
+            or evidence is None
+        ):
             raise QueryFailure(QueryCode.UNSUPPORTED_SOURCE)
         decision = self._guard.validate(source, sql)
         validation = decision.result
@@ -94,7 +97,7 @@ class QueryExecutor:
         prepared = _Prepared(
             validation,
             snapshot,
-            SqliteQuery(
+            VerifiedQuery(
                 sql=decision.canonical_sql,
                 canonical_version=validation.canonical_version,
                 evidence=evidence,
@@ -167,6 +170,7 @@ class QueryExecutor:
                 access.record.profile.settings,
                 access.record.path,
                 access.record.identity,
+                access.password,
             )
             if len(self._jobs) >= MAX_RESULTS:
                 del self._jobs[

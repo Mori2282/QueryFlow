@@ -5,7 +5,7 @@ import sys
 import sysconfig
 from collections.abc import Callable
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from time import monotonic
 from typing import BinaryIO, Literal
 
@@ -21,7 +21,7 @@ from app.connectors.domain import (
     ProbeInput,
     ProbeResult,
 )
-from app.connectors.metadata import MAX_METADATA_BYTES, MetadataName
+from app.connectors.metadata import MAX_METADATA_BYTES, MetadataName, SchemaMetadata
 from app.connectors.postgres import PostgresConnector
 from app.connectors.sqlite import SqliteConnector, sqlite_evidence
 from app.connectors.sqlserver import SqlServerConnector
@@ -31,8 +31,9 @@ from app.query_execution.contracts import (
     QueryCode,
     QueryFailure,
     QueryResult,
-    SqliteQuery,
+    VerifiedQuery,
 )
+from app.query_execution.postgres import execute_postgres
 from app.query_execution.sqlite import execute_sqlite
 
 WORKER_FLAG = "--queryflow-probe-worker"
@@ -50,11 +51,10 @@ class _Payload(BaseModel):
     expires: float
     operation: Literal["probe", "metadata", "query"] = "probe"
     schema_name: MetadataName | None = None
-    query: SqliteQuery | None = None
+    query: VerifiedQuery | None = None
 
 
-def _inspect_sqlite(
-    connector: SqliteConnector,
+def _inspect(
     target: ProbeInput,
     schema: str | None,
     deadline: Deadline,
@@ -66,12 +66,19 @@ def _inspect_sqlite(
         evidence = sqlite_evidence(stream, deadline)
 
     try:
-        metadata = connector.introspect(
-            target, schema, deadline, capture=capture if schema == "main" else None
-        )
+        metadata: SchemaMetadata
+        if target.settings.kind is ConnectionKind.POSTGRESQL:
+            metadata, evidence = PostgresConnector().inspect(target, schema, deadline)
+        else:
+            metadata = SqliteConnector().introspect(
+                target, schema, deadline, capture=capture if schema == "main" else None
+            )
         deadline.remaining()
         return IntrospectionResult(
-            code=ProbeCode.OK, elapsed_ms=0, metadata=metadata, sqlite_evidence=evidence
+            code=ProbeCode.OK,
+            elapsed_ms=0,
+            metadata=metadata,
+            execution_evidence=evidence,
         )
     except ProbeFailure as failure:
         return IntrospectionResult(code=failure.code, elapsed_ms=0, metadata=None)
@@ -79,7 +86,7 @@ def _inspect_sqlite(
 
 def worker_main() -> int:
     try:
-        frame = sys.stdin.buffer.read(MAX_QUERY_FRAME + 1)
+        frame = sys.stdin.buffer.readline(MAX_QUERY_FRAME + 1)
         if len(frame) > MAX_QUERY_FRAME:
             return 1
         payload = _Payload.model_validate_json(frame)
@@ -93,13 +100,26 @@ def worker_main() -> int:
         deadline = Deadline(payload.expires, lambda: False)
         result: ProbeResult | QueryResult
         if payload.operation == "query":
-            if (
-                target.settings.kind is not ConnectionKind.SQLITE
-                or payload.query is None
-            ):
+            if payload.query is None:
                 return 1
             try:
-                result = execute_sqlite(target, payload.query, deadline)
+                if target.settings.kind is ConnectionKind.POSTGRESQL:
+                    stopped = Event()
+
+                    def watch_parent() -> None:
+                        try:
+                            os.read(0, 1)
+                        finally:
+                            stopped.set()
+
+                    Thread(target=watch_parent, daemon=True).start()
+                    result = execute_postgres(
+                        target, payload.query, Deadline(payload.expires, stopped.is_set)
+                    )
+                elif target.settings.kind is ConnectionKind.SQLITE:
+                    result = execute_sqlite(target, payload.query, deadline)
+                else:
+                    return 1
             except (ProbeFailure, QueryFailure) as failure:
                 result = QueryResult(code=failure.code)
             except MemoryError:
@@ -108,8 +128,9 @@ def worker_main() -> int:
             return 1
         elif payload.operation == "metadata":
             result = (
-                _inspect_sqlite(sqlite, target, payload.schema_name, deadline)
-                if target.settings.kind is ConnectionKind.SQLITE
+                _inspect(target, payload.schema_name, deadline)
+                if target.settings.kind
+                in (ConnectionKind.SQLITE, ConnectionKind.POSTGRESQL)
                 else registry.introspect(target, payload.schema_name, deadline)
             )
         else:
@@ -117,7 +138,15 @@ def worker_main() -> int:
         output = result.model_dump_json().encode("utf-8")
         if len(output) > max(MAX_METADATA_BYTES, MAX_RESULT_BYTES):
             return 1
-        sys.stdout.buffer.write(output)
+        sys.stdout.buffer.write(
+            output
+            + (
+                b"\n"
+                if payload.operation == "query"
+                and target.settings.kind is ConnectionKind.POSTGRESQL
+                else b""
+            )
+        )
         sys.stdout.buffer.flush()
         return 0
     except Exception:
@@ -181,7 +210,7 @@ def _run[T: ProbeResult](
 
 def run_query(
     target: ProbeInput,
-    query: SqliteQuery,
+    query: VerifiedQuery,
     interrupted: Callable[[], bool],
     expires: float,
 ) -> QueryResult:
@@ -198,6 +227,58 @@ def run_query(
     return result if result is not None else QueryResult(code=code)
 
 
+def _postgres_exchange[T: BaseModel](
+    child: subprocess.Popen[bytes],
+    frame: bytes,
+    model: type[T],
+    max_output: int,
+    interrupted: Callable[[], bool],
+    expires: float,
+) -> tuple[ProbeCode, T | None]:
+    # Keep stdin open after the single JSON line. EOF asks the worker to
+    # cancel in libpq. Bound even an unresponsive worker in the parent.
+    writer, reader = child.stdin, child.stdout
+    assert writer and reader
+    sent, done = Event(), Event()
+    output = b""
+
+    def exchange() -> None:
+        nonlocal output
+        try:
+            writer.write(frame + b"\n")
+            writer.flush()
+            sent.set()
+            output = reader.readline(max_output + 2)
+        except OSError:
+            pass
+        finally:
+            done.set()
+
+    pump = Thread(target=exchange, daemon=True)
+    pump.start()
+    try:
+        while not done.wait(0.04):
+            if interrupted() or monotonic() >= expires:
+                break
+        if sent.is_set():
+            writer.close()
+            child.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        pump.join()
+    if interrupted():
+        return ProbeCode.CANCELLED, None
+    if monotonic() >= expires:
+        return ProbeCode.TIMEOUT, None
+    if child.returncode or not output.endswith(b"\n") or len(output) > max_output + 1:
+        return ProbeCode.INTERNAL_ERROR, None
+    return ProbeCode.OK, model.model_validate_json(output)
+
+
 def _exchange[T: BaseModel](
     target: ProbeInput,
     interrupted: Callable[[], bool],
@@ -206,7 +287,7 @@ def _exchange[T: BaseModel](
     expires: float,
     operation: Literal["probe", "metadata", "query"],
     schema: str | None,
-    query: SqliteQuery | None = None,
+    query: VerifiedQuery | None = None,
 ) -> tuple[ProbeCode, T | None]:
     code = ProbeCode.INTERNAL_ERROR
     result = None
@@ -229,6 +310,7 @@ def _exchange[T: BaseModel](
         if len(frame) > (MAX_QUERY_FRAME if query else MAX_INPUT):
             return code, None
         environment = os.environ.copy()
+        environment.pop("PGPASSWORD", None)
         try:
             with subprocess.Popen(
                 _command(environment),
@@ -240,6 +322,13 @@ def _exchange[T: BaseModel](
                 if sys.platform == "win32"
                 else 0,
             ) as child:
+                if (
+                    query is not None
+                    and target.settings.kind is ConnectionKind.POSTGRESQL
+                ):
+                    return _postgres_exchange(
+                        child, frame, model, max_output, interrupted, expires
+                    )
                 try:
                     pending: bytes | None = frame
                     while not interrupted() and monotonic() < expires:

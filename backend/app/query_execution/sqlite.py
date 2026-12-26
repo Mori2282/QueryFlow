@@ -16,7 +16,7 @@ from app.query_execution.contracts import (
     QueryCode,
     QueryFailure,
     QueryResult,
-    SqliteQuery,
+    VerifiedQuery,
 )
 from app.sql_guard.grammar import parse_sql
 
@@ -39,7 +39,7 @@ ROW_JSON: TypeAdapter[tuple[Cell, ...]] = TypeAdapter(tuple[Cell, ...])
 
 
 def execute_sqlite(
-    target: ProbeInput, query: SqliteQuery, deadline: Deadline
+    target: ProbeInput, query: VerifiedQuery, deadline: Deadline
 ) -> QueryResult:
     if sha256(query.sql.encode("utf-8")).hexdigest() != query.canonical_version:
         raise QueryFailure(QueryCode.CONFIRMATION_REQUIRED)
@@ -113,7 +113,7 @@ def execute_sqlite(
 
 
 def _materialize(
-    cursor: sqlite3.Cursor, query: SqliteQuery, deadline: Deadline
+    cursor: sqlite3.Cursor, query: VerifiedQuery, deadline: Deadline
 ) -> QueryResult:
     columns = tuple(item[0] for item in cursor.description)
     rows: list[tuple[Cell, ...]] = []
