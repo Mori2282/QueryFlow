@@ -10,7 +10,7 @@ QueryFlow — настольное рабочее пространство дл�
 
 В Phase 3.4 принят SQL Guard revision 5. Внутренний Query Executor поддерживает локальную SQLite и [выделенную PostgreSQL 17 с политикой DBA](Phase%203/3.5.2-postgres-executor.md). На обычном профиле PostgreSQL и в SQL Server исполнение закрыто. [Приёмка Guard](Phase%203/3.4R-acceptance.md) · [Границы Query Executor](Phase%203/3.5-query-executor.md)
 
-В блоке A Phase 3 доступен Schema Explorer. Он получает структуру выбранного источника, показывает таблицы, представления и связи и сохраняет разрешённые столбцы на текущий сеанс. SQLite и PostgreSQL проверены на синтетических источниках. Для SQL Server получен один снимок через API, повторный вход ожидает ручной настройки TLS. [Отчёты Phase 3](Phase%203/README.md) · [Нативные снимки](docs/screenshots/phase-3/README.md)
+В блоке A Phase 3 доступен Schema Explorer. Он получает структуру выбранного источника, показывает таблицы, представления и связи и сохраняет разрешённые столбцы на текущий сеанс. SQLite и PostgreSQL проверены на синтетических источниках. Для SQL Server получен один снимок через API. Владелец подтвердил повторяемый вход ODBC с TLS в сессии читателя. Ожидается повторная проверка упакованного sidecar в этой сессии. [Отчёты Phase 3](Phase%203/README.md) · [Нативные снимки](docs/screenshots/phase-3/README.md)
 
 В Phase 2G действие «Проверить подключение» запускает фоновую проверку сохранённых профилей SQLite, PostgreSQL и SQL Server. Проверка возвращает текущий результат и освобождает соединение. [Контрольные точки](Phase%202G/README.md) · [Нативные скриншоты](docs/screenshots/phase-2g/README.md)
 
