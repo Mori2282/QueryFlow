@@ -29,6 +29,7 @@ from app.connections.service import ConnectionManager
 from app.connectors.domain import ProbeCode
 from app.connectors.worker import WORKER_FLAG, worker_main
 from app.query_execution.contracts import (
+    QueryCode,
     QueryConfirmation,
     QueryFailure,
     QueryLimits,
@@ -80,9 +81,58 @@ def reader_desktop() -> bool:
         api.WTSFreeMemory(user)
 
 
-def exercise(executor: QueryExecutor, source: UUID, passed: list[str]) -> None:
+def wait_signal(directory: Path, label: str, seconds: int = 30) -> None:
+    end = monotonic() + seconds
+    while monotonic() < end:
+        if (directory / label).is_file():
+            return
+        sleep(0.03)
+    raise CheckFailed("missing DBA signal " + label)
+
+
+def signal(directory: Path, label: str) -> None:
+    (directory / label).touch(exist_ok=False)
+
+
+def select_scope(catalog: SchemaCatalog, source: UUID, pin: str) -> None:
+    catalog.refresh(
+        source, CatalogRefresh(revision=1, schema_name="qf_fixture", consent=True)
+    )
+    end = monotonic() + 14
+    while monotonic() < end:
+        state = catalog.read(source)
+        if state and state.status != CatalogStatus.RUNNING:
+            check(state.status == CatalogStatus.READY, "catalog " + str(state.code))
+            break
+        sleep(0.05)
+    current = catalog.execution_snapshot(source)
+    if not current:
+        raise CheckFailed("snapshot")
+    snapshot, actual = current
+    check(actual is not None, "reader policy")
+    check(actual == pin, "DBA inventory mismatch")
+    catalog.set_scope(
+        source,
+        CatalogScopeUpdate(
+            version=snapshot.version,
+            scope_revision=snapshot.scope_revision,
+            selection=(CatalogSelection(relation="sample", columns=("id", "amount")),),
+        ),
+    )
+
+
+def exercise(
+    executor: QueryExecutor,
+    source: UUID,
+    passed: list[str],
+    catalog: SchemaCatalog,
+    observer: Path | None,
+) -> None:
     def run(
-        sql: str, limits: QueryLimits = QueryLimits(), cancel: bool = False
+        sql: str,
+        limits: QueryLimits = QueryLimits(),
+        cancel: bool = False,
+        change: str | None = None,
     ) -> QueryResult:
         preview = executor.preview(source, sql, limits)
         validation = preview.validation
@@ -100,10 +150,18 @@ def exercise(executor: QueryExecutor, source: UUID, passed: list[str]) -> None:
             canonical_version=validation.canonical_version,
             consent=True,
         )
+        if change:
+            assert observer
+            signal(observer, change + ".ready")
+            wait_signal(observer, change + ".changed")
         started = monotonic()
         job = executor.start(confirmation)
         if cancel:
-            sleep(2)
+            if observer:
+                wait_signal(observer, "cancel.active", 9)
+                signal(observer, "cancel.requested")
+            else:
+                sleep(2)
             pending = executor.cancel(job.id)
             check(pending and pending.result is None, "cancel pending")
         while monotonic() - started < limits.timeout_seconds + 4:
@@ -150,8 +208,27 @@ def exercise(executor: QueryExecutor, source: UUID, passed: list[str]) -> None:
             expected + " got " + result.code,
         )
         passed.append(expected.value)
+        if observer:
+            signal(observer, expected.value + ".client")
+            wait_signal(observer, expected.value + ".gone")
     check(run(READ).rows == ((1, 10), (2, 20)), "read after cancellation")
     passed.append("reopen")
+    if observer:
+        for change in ("permission", "physical"):
+            result = run(READ, change=change)
+            check(
+                result.code == QueryCode.STALE_SCOPE
+                and not result.rows
+                and catalog.execution_snapshot(source) is None,
+                "stale " + change,
+            )
+            passed.append(change + "_stale")
+            signal(observer, change + ".denied")
+            if change == "permission":
+                wait_signal(observer, "permission.restored")
+                select_scope(catalog, source, deployment_pin())
+                check(run(READ).rows == ((1, 10), (2, 20)), "read after restore")
+                passed.append("permission_restored")
 
 
 def deployment_pin() -> str:
@@ -168,6 +245,10 @@ def main() -> int:
         print("Use the QueryFlowQaReader desktop.")
         return 2
     binary = Path(sys.executable)
+    observer = binary.parent if sys.argv[1:] == ["--observed"] else None
+    if observer and not (observer / "dba.ready").is_file():
+        print("Start the DBA observer first.")
+        return 2
     pin = deployment_pin()
     passed: list[str] = []
     error = None
@@ -199,38 +280,9 @@ def main() -> int:
                 )
             )
             source = profile.id
-            catalog.refresh(
-                source,
-                CatalogRefresh(revision=1, schema_name="qf_fixture", consent=True),
-            )
-            end = monotonic() + 14
-            while monotonic() < end:
-                state = catalog.read(source)
-                if state and state.status != CatalogStatus.RUNNING:
-                    check(
-                        state.status == CatalogStatus.READY,
-                        "catalog " + str(state.code),
-                    )
-                    break
-                sleep(0.05)
-            current = catalog.execution_snapshot(source)
-            if not current:
-                raise RuntimeError("snapshot")
-            snapshot, actual = current
-            check(actual is not None, "reader policy")
-            check(actual == pin, "DBA inventory mismatch")
+            select_scope(catalog, source, pin)
             passed.append("reader_inventory")
-            catalog.set_scope(
-                source,
-                CatalogScopeUpdate(
-                    version=snapshot.version,
-                    scope_revision=snapshot.scope_revision,
-                    selection=(
-                        CatalogSelection(relation="sample", columns=("id", "amount")),
-                    ),
-                ),
-            )
-            exercise(executor, source, passed)
+            exercise(executor, source, passed, catalog, observer)
     except QueryFailure as failure:
         error = failure.code.value
     except CheckFailed as failed:
