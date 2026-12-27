@@ -1,7 +1,7 @@
 import os
 import socket
-from threading import Event
-from time import monotonic
+from threading import Event, Thread
+from time import monotonic, sleep
 
 import pytest
 from pydantic import SecretStr
@@ -12,9 +12,20 @@ from app.connections.domain import (
     ProfileSettings,
     TlsVerification,
 )
-from app.connectors.domain import ConnectorRegistry, Deadline, ProbeCode, ProbeInput
+from app.connectors.domain import (
+    ConnectorRegistry,
+    Deadline,
+    ProbeCode,
+    ProbeFailure,
+    ProbeInput,
+)
 from app.connectors.metadata import ColumnOrigin, RelationDependency
-from app.connectors.postgres import PostgresConnector, postgres_error
+from app.connectors.postgres import (
+    PostgresConnector,
+    _connect,
+    _resolve,
+    postgres_error,
+)
 from app.connectors.worker import run_introspection
 
 
@@ -73,6 +84,139 @@ def test_postgres_refused_loopback_and_missing_secret() -> None:
             check(port, host="127.0.0.1", password=None) is ProbeCode.PASSWORD_REQUIRED
         )
         assert check(port, host="127.0.0.1") is ProbeCode.SERVER_UNAVAILABLE
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_slow_resolution_is_bounded(
+    monkeypatch: pytest.MonkeyPatch, cancel: bool
+) -> None:
+    release, finished, started = Event(), Event(), Event()
+
+    def blocked(*args: object, **kwargs: object) -> None:
+        started.set()
+        release.wait(3)
+        finished.set()
+        raise socket.gaierror
+
+    monkeypatch.setattr(socket, "getaddrinfo", blocked)
+    begin = monotonic()
+    try:
+        deadline = Deadline(
+            begin + (2 if cancel else 0.2), lambda: cancel and started.is_set()
+        )
+        with pytest.raises(ProbeFailure) as failure:
+            _resolve("localhost", 5432, deadline)
+        assert failure.value.code == (
+            ProbeCode.CANCELLED if cancel else ProbeCode.TIMEOUT
+        )
+        assert started.is_set() and not finished.is_set() and monotonic() - begin < 1
+    finally:
+        release.set()
+        assert finished.wait(1)
+
+
+def test_next_address_replaces_socket_without_restarting_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from psycopg import pq
+
+    now = 0.0
+    sockets: list[int] = []
+
+    class Attempt:
+        socket = 101
+        status = pq.ConnStatus.STARTED
+        closed = False
+
+        def connect_poll(self) -> int:
+            self.socket = 202
+            return pq.PollingStatus.READING
+
+        def finish(self) -> None:
+            self.closed = True
+
+    attempt = Attempt()
+
+    class Driver:
+        @staticmethod
+        def connect_start(conninfo: bytes) -> Attempt:
+            return attempt
+
+    def wait(
+        read: list[int], write: list[int], errors: list[int], delay: float
+    ) -> tuple[list[int], list[int], list[int]]:
+        nonlocal now
+        sockets.extend(read + write)
+        now += delay
+        return [], write if now >= 0.6 else [], []
+
+    monkeypatch.setattr(pq, "PGconn", Driver)
+    monkeypatch.setattr("app.connectors.domain.monotonic", lambda: now)
+    monkeypatch.setattr("app.connectors.postgres.select.select", wait)
+    with pytest.raises(ProbeFailure) as failure:
+        _connect("hostaddr=127.0.0.1,::1", Deadline(1, lambda: False))
+    assert failure.value.code == ProbeCode.TIMEOUT
+    assert set(sockets) == {101, 202} and attempt.closed
+    assert now == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_open_budget_includes_dns_and_closes_silent_socket(
+    monkeypatch: pytest.MonkeyPatch, cancel: bool
+) -> None:
+    accepted, closed = Event(), Event()
+    resolve = socket.getaddrinfo
+
+    def delayed(*args: object, **kwargs: object) -> object:
+        sleep(0.35)
+        return resolve("127.0.0.1", port, type=socket.SOCK_STREAM)
+
+    def silent() -> None:
+        with listener.accept()[0] as client:
+            client.settimeout(4)
+            accepted.set()
+            while client.recv(256):
+                pass
+            closed.set()
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.listen(1)
+        listener.settimeout(4)
+        thread = Thread(target=silent, daemon=True)
+        thread.start()
+        monkeypatch.setattr(socket, "getaddrinfo", delayed)
+        target = ProbeInput(
+            ProfileSettings(
+                kind=ConnectionKind.POSTGRESQL,
+                name="Synthetic",
+                timeout_seconds=5,
+                auth=Authentication.PASSWORD,
+                tls=TlsVerification.FULL,
+                host="localhost",
+                port=port,
+                database="qf_fixture",
+                username="qf_reader",
+            ),
+            password=SecretStr("fixture-reader"),
+        )
+        begin = monotonic()
+        deadline = Deadline(
+            begin + (3 if cancel else 1), lambda: cancel and accepted.is_set()
+        )
+        with pytest.raises(ProbeFailure) as failure:
+            PostgresConnector().check(target, deadline)
+        elapsed = monotonic() - begin
+        assert failure.value.code == (
+            ProbeCode.CANCELLED if cancel else ProbeCode.TIMEOUT
+        )
+        thread.join(1)
+        assert closed.is_set() and not thread.is_alive()
+        if cancel:
+            assert elapsed < 1
+        else:
+            assert 0.95 <= elapsed < 1.25
 
 
 @pytest.mark.skipif(

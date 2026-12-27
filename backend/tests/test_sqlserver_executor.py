@@ -25,6 +25,7 @@ from app.query_execution.contracts import (
     QueryCode,
     QueryFailure,
     QueryLimits,
+    QueryResult,
     VerifiedQuery,
 )
 from app.query_execution.sqlserver import execute_sqlserver
@@ -181,7 +182,7 @@ class Session:
         self.closed = False
         self.cancelled = Event()
         self.block = False
-        self.rows = iter([(1,), (2,), None])
+        self.rows: Iterator[tuple[object, ...] | None] = iter([(1,), (2,), None])
 
     @contextmanager
     def open(self, *args: object) -> Iterator[tuple[OdbcConnection, OdbcDriver]]:
@@ -277,6 +278,19 @@ def test_exact_batch_and_cutoff(db: Session, limit: int) -> None:
     assert result.code == ProbeCode.OK and result.rows == ((1,), (2,))[:limit]
     assert result.truncated == db.cancelled.is_set() == (limit == 1)
     assert db.statements[1:] == [SQL, "ROLLBACK TRANSACTION"] and db.closed
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_odbc_exact_result_bytes(db: Session, delta: int) -> None:
+    text = "данные" * 20
+    expected = QueryResult(code=ProbeCode.OK, columns=("id",), rows=((text,),))
+    budget = len(expected.model_dump_json().encode()) + delta
+    db.rows = iter([(text,), None])
+    query = QUERY.model_copy(update={"limits": QueryLimits(result_bytes=budget)})
+    result = execute_sqlserver(TARGET, query, Deadline(monotonic() + 3, lambda: False))
+    assert result.code == ProbeCode.OK and result.truncated == (delta < 0)
+    assert result.rows == (() if delta < 0 else expected.rows)
+    assert len(result.model_dump_json().encode()) <= budget
 
 
 @pytest.mark.parametrize("cancel", [False, True])

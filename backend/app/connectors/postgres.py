@@ -1,7 +1,8 @@
-import math
+import select
 import socket
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from threading import Event, Thread
 from typing import TYPE_CHECKING, Any
 
 from app.connections.domain import Authentication, ConnectionKind, TlsVerification
@@ -47,6 +48,68 @@ def postgres_error(state: str | None, diagnostic: str) -> ProbeCode:
     if "timeout" in message or "timed out" in message:
         return ProbeCode.TIMEOUT
     return ProbeCode.SERVER_UNAVAILABLE
+
+
+def _resolve(host: str, port: int, deadline: Deadline) -> list[str]:
+    # getaddrinfo has no portable cancellation API. The resolver can only
+    # publish addresses, never open a connection after the worker times out.
+    done = Event()
+    addresses: list[str] = []
+
+    def resolve() -> None:
+        try:
+            records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            addresses.extend(dict.fromkeys(str(item[4][0]) for item in records))
+        except OSError:
+            pass
+        finally:
+            done.set()
+
+    deadline.remaining()
+    Thread(target=resolve, daemon=True, name="queryflow-pg-dns").start()
+    while not done.wait(min(0.04, deadline.remaining())):
+        pass
+    deadline.remaining()
+    if not addresses:
+        raise ProbeFailure(ProbeCode.DNS_FAILED)
+    return addresses[:8]
+
+
+def _connect(conninfo: str, deadline: Deadline) -> "Connection[tuple[Any, ...]]":
+    from psycopg import Connection, OperationalError, pq
+
+    # PQconnectPoll can replace its socket when moving to the next address.
+    # The same monotonic deadline covers all attempts and TLS negotiation.
+    deadline.remaining()
+    pg = pq.PGconn.connect_start(conninfo.encode("utf-8"))
+    try:
+        status = pq.PollingStatus.WRITING
+        while status != pq.PollingStatus.OK:
+            delay = min(0.04, deadline.remaining())
+            if pg.status == pq.ConnStatus.BAD or status not in (
+                pq.PollingStatus.READING,
+                pq.PollingStatus.WRITING,
+            ):
+                raise OperationalError(pg.get_error_message())
+            fd = pg.socket
+            reading = status == pq.PollingStatus.READING
+            try:
+                ready = select.select(
+                    [fd] if reading else [], [] if reading else [fd], [fd], delay
+                )
+            except OSError:
+                raise ProbeFailure(ProbeCode.SERVER_UNAVAILABLE) from None
+            if any(ready):
+                deadline.remaining()
+                status = pq.PollingStatus(pg.connect_poll())
+        deadline.remaining()
+        pg.nonblocking = 1
+        connection: Connection[tuple[Any, ...]] = Connection(pg)
+        connection.autocommit = True
+        return connection
+    except BaseException:
+        pg.finish()
+        raise
 
 
 class PostgresConnector:
@@ -123,42 +186,27 @@ class PostgresConnector:
         assert (
             settings.host and settings.port and settings.database and settings.username
         )
-        try:
-            addresses = list(
-                dict.fromkeys(
-                    str(item[4][0])
-                    for item in socket.getaddrinfo(
-                        settings.host, settings.port, type=socket.SOCK_STREAM
-                    )
-                )
-            )[:8]
-        except socket.gaierror:
-            raise ProbeFailure(ProbeCode.DNS_FAILED) from None
-        if not addresses:
-            raise ProbeFailure(ProbeCode.DNS_FAILED)
+        addresses = _resolve(settings.host, settings.port, deadline)
         timeout = deadline.remaining()
         try:
-            with closing(
-                psycopg.connect(
-                    host=",".join([settings.host] * len(addresses)),
-                    hostaddr=",".join(addresses),
-                    port=settings.port,
-                    dbname=settings.database,
-                    user=settings.username,
-                    password=target.password.get_secret_value(),
-                    sslmode="verify-full"
-                    if settings.tls is TlsVerification.FULL
-                    else "verify-ca",
-                    gssencmode="disable",
-                    require_auth="scram-sha-256,md5,password",
-                    connect_timeout=max(2, math.ceil(timeout)),
-                    options=(
-                        "-c default_transaction_read_only=on -c search_path=pg_catalog "
-                        f"-c statement_timeout={max(1, int(timeout * 1000))}"
-                    ),
-                    autocommit=True,
-                )
-            ) as connection:
+            conninfo = psycopg.conninfo.make_conninfo(
+                host=",".join([settings.host] * len(addresses)),
+                hostaddr=",".join(addresses),
+                port=settings.port,
+                dbname=settings.database,
+                user=settings.username,
+                password=target.password.get_secret_value(),
+                sslmode="verify-full"
+                if settings.tls is TlsVerification.FULL
+                else "verify-ca",
+                gssencmode="disable",
+                require_auth="scram-sha-256,md5,password",
+                options=(
+                    "-c default_transaction_read_only=on -c search_path=pg_catalog "
+                    f"-c statement_timeout={max(1, int(timeout * 1000))}"
+                ),
+            )
+            with closing(_connect(conninfo, deadline)) as connection:
                 deadline.remaining()
                 yield connection
         except psycopg.Error as error:

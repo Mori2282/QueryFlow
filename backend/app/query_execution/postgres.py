@@ -5,8 +5,6 @@ from threading import Event, Thread
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from pydantic import TypeAdapter
-
 from app.connections.domain import ConnectionKind, TlsVerification
 from app.connectors.domain import Deadline, ProbeCode, ProbeFailure, ProbeInput
 from app.connectors.postgres import PostgresConnector
@@ -18,12 +16,11 @@ from app.query_execution.contracts import (
     QueryResult,
     VerifiedQuery,
 )
+from app.query_execution.results import ResultBuffer
 
 if TYPE_CHECKING:
     from psycopg import Connection
     from psycopg.pq.abc import PGresult
-
-_ROW = TypeAdapter(tuple[Cell, ...])
 
 
 def _row(result: "PGresult") -> tuple[Cell, ...]:
@@ -54,9 +51,7 @@ def _stream(
     pg.send_query_params(query.sql.encode("utf-8"), None)
     pg.set_single_row_mode()
     db.wait(generators.send(pg))
-    rows: list[tuple[Cell, ...]] = []
-    columns = None
-    used = 0
+    buffer = None
     while True:
         result = db.wait(generators.fetch(pg))
         deadline.remaining()
@@ -69,32 +64,19 @@ def _stream(
             if state in (b"42501", b"42P01", b"42703"):
                 raise QueryFailure(QueryCode.STALE_SCOPE)
             raise QueryFailure(QueryCode.QUERY_FAILED)
-        if columns is None:
+        if buffer is None:
             columns = tuple(
                 (result.fname(i) or b"").decode("utf-8") for i in range(result.nfields)
             )
-            used = len(
-                QueryResult(code=ProbeCode.OK, columns=columns)
-                .model_dump_json()
-                .encode()
-            )
-            if used > query.limits.result_bytes:
-                raise QueryFailure(QueryCode.RESULT_UNSUPPORTED)
+            buffer = ResultBuffer(columns, query.limits)
         if result.status == pq.ExecStatus.TUPLES_OK:
             if db.wait(generators.fetch(pg)) is not None:
                 raise QueryFailure(QueryCode.QUERY_FAILED)
-            return QueryResult(code=ProbeCode.OK, columns=columns, rows=tuple(rows))
-        if len(rows) == query.limits.rows:
+            return buffer.finish()
+        if buffer.full or not buffer.append(_row(result)):
             break
-        row = _row(result)
-        used += len(_ROW.dump_json(row)) + 1
-        if used > query.limits.result_bytes:
-            break
-        rows.append(row)
     db.cancel_safe(timeout=0.5)
-    return QueryResult(
-        code=ProbeCode.OK, columns=columns, rows=tuple(rows), truncated=True
-    )
+    return buffer.finish(truncated=True)
 
 
 def _checked(

@@ -186,6 +186,21 @@ def test_confirmed_query(source: Source) -> None:
     assert not result.truncated
 
 
+def test_exact_result_bytes(source: Source) -> None:
+    _, executor, id = source
+    text = "данные" * 20
+    sql = f"SELECT '{text}' AS label FROM orders LIMIT 1"
+    expected = QueryResult(code=ProbeCode.OK, columns=("label",), rows=((text,),))
+    size = len(expected.model_dump_json().encode())
+    for budget in (size - 1, size, size + 1):
+        preview = executor.preview(id, sql, QueryLimits(result_bytes=budget))
+        result = wait(executor, executor.start(accept(preview)).id)
+        assert result.code == ProbeCode.OK
+        assert result.rows == (() if budget < size else expected.rows)
+        assert result.truncated == (budget < size)
+        assert len(result.model_dump_json().encode()) <= budget
+
+
 def test_result_bounds_and_empty_projection(source: Source) -> None:
     _, executor, id = source
     for sql, limits, count, truncated in (

@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
 from pydantic import (
@@ -7,8 +7,10 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictFloat,
     StrictInt,
     StringConstraints,
+    model_validator,
 )
 
 from app.connectors.domain import ProbeCode
@@ -19,7 +21,7 @@ MAX_RESULT_BYTES = 512 * 1024
 MAX_QUERY_FRAME = 128 * 1024
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-Cell = str | int | float | None
+Cell = str | StrictInt | StrictFloat | None
 
 
 class ExecutionModel(BaseModel):
@@ -70,10 +72,34 @@ class QueryFailure(Exception):
 
 
 class QueryResult(ExecutionModel):
+    model_config = ConfigDict(revalidate_instances="always", hide_input_in_errors=True)
+
     code: ProbeCode | QueryCode
     columns: tuple[str, ...] = ()
-    rows: tuple[tuple[Cell, ...], ...] = Field(default=(), repr=False)
-    truncated: bool = False
+    rows: tuple[tuple[Cell, ...], ...] = Field(default=(), repr=False, max_length=1000)
+    truncated: StrictBool = False
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        if self.code != ProbeCode.OK:
+            if self.columns or self.rows or self.truncated:
+                raise ValueError("Failed queries cannot return data")
+        elif not self.columns or any(
+            len(row) != len(self.columns) for row in self.rows
+        ):
+            raise ValueError("Invalid result shape")
+        return self
+
+    @classmethod
+    def checked(cls, reply: object, limits: QueryLimits) -> Self:
+        # Revalidate even a prebuilt model: model_copy(update=...) skips validation.
+        result = cls.model_validate(reply)
+        if (
+            len(result.rows) > limits.rows
+            or len(result.model_dump_json().encode("utf-8")) > limits.result_bytes
+        ):
+            raise ValueError("Result exceeds confirmed limits")
+        return result
 
 
 class QueryJob(ExecutionModel):

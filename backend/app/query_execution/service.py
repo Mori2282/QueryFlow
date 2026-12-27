@@ -282,7 +282,8 @@ class QueryExecutor:
             return job.cancelled.is_set() or not self._live(prepared)
 
         try:
-            result = self._run(target, prepared.query, interrupted, expires)
+            reply = self._run(target, prepared.query, interrupted, expires)
+            result = QueryResult.checked(reply, prepared.query.limits)
         except Exception:
             result = QueryResult(code=ProbeCode.INTERNAL_ERROR)
         with self._lock:

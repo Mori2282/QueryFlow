@@ -131,6 +131,68 @@ def wait(executor: QueryExecutor, id: UUID) -> QueryResult:
     pytest.fail("Query job timed out")
 
 
+@pytest.mark.parametrize(
+    "frame",
+    [
+        '{"code":"timeout","columns":["id"],"rows":[[1]],"truncated":true}',
+        '{"code":"cancelled","columns":["id"]}',
+        '{"code":"query_failed","rows":[[1]]}',
+        '{"code":"stale_scope","truncated":true}',
+        '{"code":"ok","columns":[]}',
+        '{"code":"ok","columns":["id"],"rows":[[1],[]]}',
+        '{"code":"ok","columns":["id"],"rows":[[1,2]]}',
+        '{"code":"ok","columns":[null]}',
+        '{"code":"ok","columns":["id"],"rows":[[true]]}',
+        '{"code":"ok","columns":["id"],"truncated":"true"}',
+    ],
+)
+def test_inconsistent_worker_frames_are_rejected(frame: str) -> None:
+    with pytest.raises(ValidationError):
+        QueryResult.model_validate_json(frame)
+
+
+def test_empty_result_and_empty_truncated_prefix_are_distinct() -> None:
+    for truncated in (True, False):
+        result = QueryResult(code=ProbeCode.OK, columns=("id",), truncated=truncated)
+        assert QueryResult.model_validate_json(result.model_dump_json()) == result
+    for code in (ProbeCode.TIMEOUT, ProbeCode.CANCELLED, QueryCode.QUERY_FAILED):
+        assert not QueryResult.checked(QueryResult(code=code), QueryLimits()).rows
+
+
+def test_inconsistent_reply_is_never_cached(
+    source: tuple[ConnectionManager, SchemaCatalog, UUID, Path],
+) -> None:
+    profiles, catalog, id, _ = source
+    base = QueryResult(code=ProbeCode.OK, columns=("id",), rows=((1,),))
+    replies = iter(
+        [
+            base.model_copy(update={"code": ProbeCode.TIMEOUT}),
+            base.model_copy(update={"rows": ((1, 2),)}),
+            base.model_copy(update={"rows": ((1,), (2,))}),
+            base.model_copy(update={"rows": (("x" * 256,),)}),
+        ]
+    )
+
+    def run(*args: object) -> QueryResult:
+        return next(replies)
+
+    executor = QueryExecutor(profiles, catalog, run=run)
+    jobs = []
+    try:
+        for _index in range(4):
+            preview = executor.preview(
+                id, "SELECT id FROM sample", QueryLimits(rows=1, result_bytes=256)
+            )
+            job = executor.start(accept(preview))
+            jobs.append(job.id)
+            assert wait(executor, job.id) == QueryResult(code=ProbeCode.INTERNAL_ERROR)
+        catalog.invalidate(id)
+        for job_id in jobs:
+            assert wait(executor, job_id) == QueryResult(code=ProbeCode.INTERNAL_ERROR)
+    finally:
+        executor.close()
+
+
 def test_exact_confirmation_and_native_result_limits(
     source: tuple[ConnectionManager, SchemaCatalog, UUID, Path],
 ) -> None:
@@ -196,6 +258,32 @@ def test_exact_confirmation_and_native_result_limits(
         assert state.result.code == QueryCode.STALE_SCOPE and not state.result.rows
     finally:
         queries.close()
+
+
+def test_exact_utf8_result_boundary(
+    source: tuple[ConnectionManager, SchemaCatalog, UUID, Path],
+) -> None:
+    profiles, catalog, id, _ = source
+    executor = QueryExecutor(profiles, catalog)
+    try:
+        for text in ("x" * 200, "данные" * 20):
+            expected = QueryResult(
+                code=ProbeCode.OK, columns=("label",), rows=((text,),)
+            )
+            size = len(expected.model_dump_json().encode())
+            for budget in (size - 1, size, size + 1):
+                preview = executor.preview(
+                    id,
+                    f"SELECT '{text}' AS label FROM sample LIMIT 1",
+                    QueryLimits(result_bytes=budget),
+                )
+                result = wait(executor, executor.start(accept(preview)).id)
+                assert result.code == ProbeCode.OK
+                assert result.rows == (() if budget < size else expected.rows)
+                assert result.truncated == (budget < size)
+                assert len(result.model_dump_json().encode()) <= budget
+    finally:
+        executor.close()
 
 
 def test_same_description_recreated_table_invalidates_approval(

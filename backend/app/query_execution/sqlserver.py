@@ -8,8 +8,6 @@ from threading import Event, Thread
 from time import monotonic
 from typing import cast
 
-from pydantic import TypeAdapter
-
 from app.connections.domain import Authentication, ConnectionKind, TlsVerification
 from app.connectors.domain import Deadline, ProbeCode, ProbeFailure, ProbeInput
 from app.connectors.metadata import ColumnOrigin
@@ -21,8 +19,7 @@ from app.query_execution.contracts import (
     QueryResult,
     VerifiedQuery,
 )
-
-_ROW = TypeAdapter(tuple[Cell, ...])
+from app.query_execution.results import ResultBuffer
 
 
 def _cell(value: object) -> Cell:
@@ -42,30 +39,21 @@ def _stream(
     if not description or any(not isinstance(field[0], str) for field in description):
         raise QueryFailure(QueryCode.RESULT_UNSUPPORTED)
     columns = tuple(str(field[0]) for field in description)
-    used = len(
-        QueryResult(code=ProbeCode.OK, columns=columns).model_dump_json().encode()
-    )
-    if used > query.limits.result_bytes:
-        raise QueryFailure(QueryCode.RESULT_UNSUPPORTED)
-    rows: list[tuple[Cell, ...]] = []
+    buffer = ResultBuffer(columns, query.limits)
     while True:
         deadline.remaining()
         raw = cursor.fetchone()
         if raw is None:
             if cursor.nextset():
                 raise QueryFailure(QueryCode.QUERY_FAILED)
-            return QueryResult(code=ProbeCode.OK, columns=columns, rows=tuple(rows))
-        if len(rows) == query.limits.rows:
+            return buffer.finish()
+        if buffer.full:
             break
         row = tuple(_cell(value) for value in cast(Sequence[object], raw))
-        used += len(_ROW.dump_json(row)) + 1
-        if used > query.limits.result_bytes:
+        if not buffer.append(row):
             break
-        rows.append(row)
     cursor.cancel()
-    return QueryResult(
-        code=ProbeCode.OK, columns=columns, rows=tuple(rows), truncated=True
-    )
+    return buffer.finish(truncated=True)
 
 
 def _read(

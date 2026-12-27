@@ -5,19 +5,18 @@ from math import isfinite
 from time import monotonic
 from typing import BinaryIO
 
-from pydantic import TypeAdapter
 from sqlglot import exp
 
 from app.connections.domain import ConnectionKind
-from app.connectors.domain import Deadline, ProbeCode, ProbeInput
+from app.connectors.domain import Deadline, ProbeInput
 from app.connectors.sqlite import SqliteConnector, sqlite_evidence
 from app.query_execution.contracts import (
-    Cell,
     QueryCode,
     QueryFailure,
     QueryResult,
     VerifiedQuery,
 )
+from app.query_execution.results import ResultBuffer
 from app.sql_guard.grammar import parse_sql
 
 FUNCTIONS = frozenset(
@@ -35,7 +34,6 @@ FUNCTIONS = frozenset(
         "dense_rank",
     }
 )
-ROW_JSON: TypeAdapter[tuple[Cell, ...]] = TypeAdapter(tuple[Cell, ...])
 
 
 def execute_sqlite(
@@ -116,30 +114,16 @@ def _materialize(
     cursor: sqlite3.Cursor, query: VerifiedQuery, deadline: Deadline
 ) -> QueryResult:
     columns = tuple(item[0] for item in cursor.description)
-    rows: list[tuple[Cell, ...]] = []
-    used = len(
-        QueryResult(code=ProbeCode.OK, columns=columns)
-        .model_dump_json()
-        .encode("utf-8")
-    )
-    if used > query.limits.result_bytes:
-        raise QueryFailure(QueryCode.RESULT_UNSUPPORTED)
-    truncated = False
+    result = ResultBuffer(columns, query.limits)
     for row in cursor:
         deadline.remaining()
-        if len(rows) == query.limits.rows:
-            truncated = True
-            break
+        if result.full:
+            return result.finish(truncated=True)
         if any(
             isinstance(v, bytes) or isinstance(v, float) and not isfinite(v)
             for v in row
         ):
             raise QueryFailure(QueryCode.RESULT_UNSUPPORTED)
-        used += len(ROW_JSON.dump_json(row)) + 1
-        if used > query.limits.result_bytes:
-            truncated = True
-            break
-        rows.append(row)
-    return QueryResult(
-        code=ProbeCode.OK, columns=columns, rows=tuple(rows), truncated=truncated
-    )
+        if not result.append(row):
+            return result.finish(truncated=True)
+    return result.finish()
