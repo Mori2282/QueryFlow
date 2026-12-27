@@ -283,10 +283,18 @@ def test_two_workers_cancel_and_stop_on_scope_revocation(
     assert queries.read(first.id) is None
 
 
-@pytest.mark.parametrize("kind", [ConnectionKind.POSTGRESQL, ConnectionKind.SQL_SERVER])
+@pytest.mark.parametrize(
+    ("kind", "evidence"),
+    [
+        (ConnectionKind.POSTGRESQL, None),
+        (ConnectionKind.SQL_SERVER, None),
+        (ConnectionKind.SQL_SERVER, "a" * 64),
+    ],
+)
 def test_server_execution_is_closed_without_a_concurrency_proof(
     source: tuple[ConnectionManager, SchemaCatalog, UUID, Path],
     kind: ConnectionKind,
+    evidence: str | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     profiles, catalog, id, _ = source
@@ -295,10 +303,14 @@ def test_server_execution_is_closed_without_a_concurrency_proof(
     monkeypatch.setattr(
         catalog,
         "execution_snapshot",
-        lambda _: (state[0].model_copy(update={"dialect": kind}), None),
+        lambda _: (state[0].model_copy(update={"dialect": kind}), evidence),
     )
-    with pytest.raises(QueryFailure, match=QueryCode.UNSUPPORTED_SOURCE):
-        QueryExecutor(profiles, catalog).preview(id, "SELECT id FROM sample")
+    executor = QueryExecutor(profiles, catalog)
+    try:
+        with pytest.raises(QueryFailure, match=QueryCode.UNSUPPORTED_SOURCE):
+            executor.preview(id, "SELECT id FROM sample")
+    finally:
+        executor.close()
 
 
 @pytest.mark.parametrize("cancel", [False, True])
