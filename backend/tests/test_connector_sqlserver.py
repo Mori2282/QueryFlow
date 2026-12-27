@@ -114,6 +114,7 @@ def test_sqlserver_introspects_selected_schema_and_keeps_partial_results(
 ) -> None:
     driver = import_module("pyodbc")
     queries = SQLSERVER_METADATA
+    boundary: list[str] = []
     expected: dict[tuple[str, tuple[object, ...]], Rows] = {
         (queries.schemas, ()): [("sales",)],
         (queries.relations, ("sales",)): [
@@ -133,6 +134,9 @@ def test_sqlserver_introspects_selected_schema_and_keeps_partial_results(
         rows: Rows
 
         def execute(self, query: str, *parameters: object) -> None:
+            if query in ("BEGIN TRANSACTION", "ROLLBACK TRANSACTION"):
+                boundary.append(query)
+                return
             if (query, parameters) == (queries.columns, (2,)):
                 raise driver.Error("42501", "synthetic permission failure")
             self.rows = expected[query, parameters]
@@ -161,6 +165,8 @@ def test_sqlserver_introspects_selected_schema_and_keeps_partial_results(
     )
     assert result.code is ProbeCode.OK
     assert result.metadata is not None and result.metadata.partial
+    assert boundary == ["BEGIN TRANSACTION", "ROLLBACK TRANSACTION"]
+    assert result.execution_evidence is None
     (orders,) = result.metadata.relations
     assert orders.primary_key and orders.primary_key.columns == ("id",)
     assert orders.comment == "Synthetic"

@@ -58,11 +58,14 @@ class QueryExecutor:
         profiles: ConnectionManager,
         catalog: SchemaCatalog,
         *,
+        sqlserver_pin: str | None = None,
         run: Callable[
             [ProbeInput, VerifiedQuery, Callable[[], bool], float], QueryResult
         ] = run_query,
     ) -> None:
         self._profiles = profiles
+        # Supplied only by trusted composition, never by a profile or the WebView.
+        self._sqlserver_pin = sqlserver_pin
         self._catalog = catalog
         self._guard = SqlGuard(catalog)
         self._run = run
@@ -80,9 +83,12 @@ class QueryExecutor:
         if state is None:
             raise QueryFailure(QueryCode.STALE_SCOPE)
         snapshot, evidence = state
-        if (
+        if evidence is None or (
             snapshot.dialect not in (ConnectionKind.SQLITE, ConnectionKind.POSTGRESQL)
-            or evidence is None
+            and not (
+                snapshot.dialect is ConnectionKind.SQL_SERVER
+                and evidence == self._sqlserver_pin
+            )
         ):
             raise QueryFailure(QueryCode.UNSUPPORTED_SOURCE)
         decision = self._guard.validate(source, sql)

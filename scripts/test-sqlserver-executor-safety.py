@@ -1,8 +1,12 @@
 """Check SQL Server concurrency and metadata on the dedicated QueryFlow QA fixture."""
 
+import argparse
 import re
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
+from time import monotonic
 
 import pyodbc  # type: ignore[import-not-found]
 
@@ -205,12 +209,12 @@ def verify_visibility() -> None:
             """).close()
             if value(administrator, POLICY_COUNT) != 1:
                 raise RuntimeError("Expected exactly one synthetic RLS policy")
-            if visible_policies(administrator, "qf_reader") != 0:
+            if visible_policies(administrator, "qf_reader") != 1:
                 raise RuntimeError(
-                    "Existing reader metadata rights differ from the QA baseline"
+                    "The QA reader cannot see the cross-schema predicate"
                 )
             print(
-                "Existing reader sees the table and SELECT permission. RLS metadata is hidden."
+                "Existing reader sees the table and the active cross-schema RLS predicate."
             )
 
             administrator.execute("CREATE USER qf_safety_user WITHOUT LOGIN").close()
@@ -248,7 +252,99 @@ def verify_visibility() -> None:
         print("Temporary SQL objects and permissions rolled back")
 
 
+def prepare_reader(pin_file: Path) -> None:
+    """Leave just this verified fixture read-only for a separate desktop session."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from app.connectors.domain import Deadline
+    from app.connectors.server_metadata import SQLSERVER_METADATA, Rows, read_metadata
+    from app.connectors.sqlserver_policy import inventory
+
+    with qa_session() as db:
+        if (
+            value(db, "SELECT IS_SRVROLEMEMBER('sysadmin')") != 1
+            or value(
+                db,
+                """
+            SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE database_id=DB_ID()
+            AND session_id<>@@SPID AND is_user_process=1
+        """,
+            )
+            != 0
+            or value(db, "SELECT DATABASEPROPERTYEX(DB_NAME(),'Updateability')")
+            != "READ_WRITE"
+        ):
+            raise RuntimeError("Expected idle read-write fixture and QA administrator")
+        db.execute("USE [master]").close()
+        db.execute("ALTER DATABASE [QueryFlowTest] SET READ_ONLY WITH NO_WAIT").close()
+        try:
+            with qa_session() as held:
+                held.execute("BEGIN TRANSACTION").close()
+                try:
+                    if (
+                        value(
+                            held,
+                            """
+                        SELECT COUNT(*) FROM sys.database_principals
+                        WHERE name='qf_reader' AND type='U'
+                        AND SUSER_SNAME(sid)=CONVERT(sysname,SERVERPROPERTY('MachineName'))+N'\\QueryFlowQaReader'
+                        AND NOT EXISTS (SELECT 1 FROM sys.plan_guides)
+                        AND NOT EXISTS (SELECT 1 FROM sys.sql_expression_dependencies
+                           WHERE referenced_id IS NULL OR referenced_id<>referencing_id
+                           OR referenced_server_name IS NOT NULL OR referenced_database_name IS NOT NULL
+                           OR is_ambiguous=1 OR is_caller_dependent=1)
+                        AND NOT EXISTS (SELECT 1 FROM sys.database_permissions
+                           WHERE grantee_principal_id=USER_ID('public') AND class=1 AND major_id>0)
+                    """,
+                        )
+                        != 1
+                    ):
+                        raise RuntimeError(
+                            "Unexpected reader, permissions or dependencies"
+                        )
+
+                    def read(sql: str, args: tuple[object, ...]) -> Rows:
+                        cursor = held.execute(sql, *args)
+                        try:
+                            return list(cursor.fetchall())
+                        finally:
+                            cursor.close()
+
+                    def capture() -> str | None:
+                        metadata = read_metadata(
+                            read,
+                            SQLSERVER_METADATA,
+                            "QueryFlowTest",
+                            "qf_fixture",
+                            Deadline(monotonic() + 10, lambda: False),
+                        )
+                        return inventory(read, metadata, "qf_reader")
+
+                    pin = capture()
+                    held.execute("EXECUTE AS USER = 'qf_reader'").close()
+                    try:
+                        if not pin or capture() != pin:
+                            raise RuntimeError("Reader and DBA inventories differ")
+                    finally:
+                        held.execute("REVERT").close()
+                finally:
+                    held.execute("IF @@TRANCOUNT>0 ROLLBACK TRANSACTION").close()
+            with pin_file.open("x", encoding="ascii") as output:
+                output.write(pin)
+        except BaseException:
+            db.execute(
+                "ALTER DATABASE [QueryFlowTest] SET READ_WRITE WITH NO_WAIT"
+            ).close()
+            raise
+        print("QueryFlowTest READ_ONLY, full DBA and reader inventories match")
+
+
 if __name__ == "__main__":
     pyodbc.pooling = False
-    verify_mode()
-    verify_visibility()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--prepare-reader", type=Path)
+    args = parser.parse_args()
+    if args.prepare_reader:
+        prepare_reader(args.prepare_reader)
+    else:
+        verify_mode()
+        verify_visibility()

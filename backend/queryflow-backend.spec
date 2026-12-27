@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 from PyInstaller.utils.hooks import collect_delvewheel_libs_directory
 
 root = Path(SPECPATH)
@@ -9,9 +10,12 @@ data += [
     for file in sorted((migrations / "versions").glob("*.py"))
 ]
 pg_data, pg_binaries = collect_delvewheel_libs_directory("psycopg_binary")
+qa = sys.argv[1:] == ["--sqlserver-qa"]
+if qa:
+    data.append((str(root.parent / "dist" / "sqlserver-qa-353.pin"), "."))
 
 analysis = Analysis(
-    [str(root / "app" / "sidecar.py")],
+    [str(root / ("tests/sqlserver_reader_qa.py" if qa else "app/sidecar.py"))],
     pathex=[str(root)],
     datas=data + pg_data,
     binaries=pg_binaries,
@@ -45,7 +49,7 @@ exe = EXE(
     analysis.binaries,
     analysis.datas,
     [],
-    name="queryflow-backend",
+    name="queryflow-reader-check" if qa else "queryflow-backend",
     console=True,
     upx=False,
 )

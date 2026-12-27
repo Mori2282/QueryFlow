@@ -6,6 +6,9 @@
 *.key
 *.pfx
 *.p12
+sqlserver-qa-*.pin
+reader-result.json
+qa-acceptance.json
 .vscode/
 .idea/
 .phase0-*/

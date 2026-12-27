@@ -35,7 +35,12 @@ from app.query_execution.contracts import (
 )
 from app.query_execution.postgres import execute_postgres
 from app.query_execution.sqlite import execute_sqlite
+from app.query_execution.sqlserver import execute_sqlserver
 
+SERVER_EXECUTORS = {
+    ConnectionKind.POSTGRESQL: execute_postgres,
+    ConnectionKind.SQL_SERVER: execute_sqlserver,
+}
 WORKER_FLAG = "--queryflow-probe-worker"
 MAX_INPUT = 16 * 1024
 MAX_OUTPUT = 2048
@@ -69,6 +74,8 @@ def _inspect(
         metadata: SchemaMetadata
         if target.settings.kind is ConnectionKind.POSTGRESQL:
             metadata, evidence = PostgresConnector().inspect(target, schema, deadline)
+        elif target.settings.kind is ConnectionKind.SQL_SERVER:
+            metadata, evidence = SqlServerConnector().inspect(target, schema, deadline)
         else:
             metadata = SqliteConnector().introspect(
                 target, schema, deadline, capture=capture if schema == "main" else None
@@ -84,7 +91,7 @@ def _inspect(
         return IntrospectionResult(code=failure.code, elapsed_ms=0, metadata=None)
 
 
-def worker_main() -> int:
+def worker_main(*, sqlserver_pin: str | None = None) -> int:
     try:
         frame = sys.stdin.buffer.readline(MAX_QUERY_FRAME + 1)
         if len(frame) > MAX_QUERY_FRAME:
@@ -103,7 +110,13 @@ def worker_main() -> int:
             if payload.query is None:
                 return 1
             try:
-                if target.settings.kind is ConnectionKind.POSTGRESQL:
+                # The frame cannot opt an ordinary sidecar into a DBA deployment.
+                if (
+                    target.settings.kind is ConnectionKind.SQL_SERVER
+                    and sqlserver_pin != payload.query.evidence
+                ):
+                    raise QueryFailure(QueryCode.UNSUPPORTED_SOURCE)
+                if target.settings.kind in SERVER_EXECUTORS:
                     stopped = Event()
 
                     def watch_parent() -> None:
@@ -113,7 +126,7 @@ def worker_main() -> int:
                             stopped.set()
 
                     Thread(target=watch_parent, daemon=True).start()
-                    result = execute_postgres(
+                    result = SERVER_EXECUTORS[target.settings.kind](
                         target, payload.query, Deadline(payload.expires, stopped.is_set)
                     )
                 elif target.settings.kind is ConnectionKind.SQLITE:
@@ -127,12 +140,7 @@ def worker_main() -> int:
         elif len(frame) > MAX_INPUT:
             return 1
         elif payload.operation == "metadata":
-            result = (
-                _inspect(target, payload.schema_name, deadline)
-                if target.settings.kind
-                in (ConnectionKind.SQLITE, ConnectionKind.POSTGRESQL)
-                else registry.introspect(target, payload.schema_name, deadline)
-            )
+            result = _inspect(target, payload.schema_name, deadline)
         else:
             result = registry.check(target, deadline)
         output = result.model_dump_json().encode("utf-8")
@@ -143,7 +151,7 @@ def worker_main() -> int:
             + (
                 b"\n"
                 if payload.operation == "query"
-                and target.settings.kind is ConnectionKind.POSTGRESQL
+                and target.settings.kind in SERVER_EXECUTORS
                 else b""
             )
         )
@@ -227,7 +235,7 @@ def run_query(
     return result if result is not None else QueryResult(code=code)
 
 
-def _postgres_exchange[T: BaseModel](
+def _server_exchange[T: BaseModel](
     child: subprocess.Popen[bytes],
     frame: bytes,
     model: type[T],
@@ -236,7 +244,7 @@ def _postgres_exchange[T: BaseModel](
     expires: float,
 ) -> tuple[ProbeCode, T | None]:
     # Keep stdin open after the single JSON line. EOF asks the worker to
-    # cancel in libpq. Bound even an unresponsive worker in the parent.
+    # cancel in libpq or ODBC. Bound even an unresponsive worker in the parent.
     writer, reader = child.stdin, child.stdout
     assert writer and reader
     sent, done = Event(), Event()
@@ -262,7 +270,20 @@ def _postgres_exchange[T: BaseModel](
                 break
         if sent.is_set():
             writer.close()
-            child.wait(timeout=1)
+            # A standalone one-file bootloader may still be removing its
+            # extracted files after a complete response. Never publish until
+            # exit, or extend cancellation grace for a blocked driver.
+            if done.is_set() and output.endswith(b"\n"):
+                until = min(expires, monotonic() + 3)
+                while (
+                    child.poll() is None and monotonic() < until and not interrupted()
+                ):
+                    try:
+                        child.wait(timeout=0.05)
+                    except subprocess.TimeoutExpired:
+                        continue
+            else:
+                child.wait(timeout=1)
     except subprocess.TimeoutExpired:
         pass
     finally:
@@ -322,11 +343,8 @@ def _exchange[T: BaseModel](
                 if sys.platform == "win32"
                 else 0,
             ) as child:
-                if (
-                    query is not None
-                    and target.settings.kind is ConnectionKind.POSTGRESQL
-                ):
-                    return _postgres_exchange(
+                if query is not None and target.settings.kind in SERVER_EXECUTORS:
+                    return _server_exchange(
                         child, frame, model, max_output, interrupted, expires
                     )
                 try:

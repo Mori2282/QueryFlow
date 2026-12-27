@@ -6,7 +6,7 @@ from contextlib import closing, contextmanager
 from importlib import import_module
 from typing import Protocol, cast
 
-from app.connections.domain import Authentication, ConnectionKind
+from app.connections.domain import Authentication, ConnectionKind, TlsVerification
 from app.connectors.domain import (
     ConnectorManifest,
     Deadline,
@@ -15,7 +15,8 @@ from app.connectors.domain import (
     ProbeInput,
 )
 from app.connectors.metadata import SchemaMetadata
-from app.connectors.server_metadata import SQLSERVER_METADATA, Rows, read_metadata
+from app.connectors.server_metadata import SQLSERVER_METADATA, Read, Rows, read_metadata
+from app.connectors.sqlserver_policy import evidence
 
 DRIVER = "ODBC Driver 18 for SQL Server"
 # ODBC reports Schannel HRESULTs even when its diagnostic text is localized.
@@ -23,6 +24,10 @@ UNTRUSTED_ROOT = "(-2146893019)"
 
 
 class OdbcCursor(Protocol):
+    description: tuple[tuple[object, ...], ...] | None
+
+    def cancel(self) -> None: ...
+    def nextset(self) -> bool | None: ...
     def execute(self, query: str, *parameters: object) -> object: ...
     def fetchone(self) -> object: ...
     def fetchall(self) -> Rows: ...
@@ -121,20 +126,63 @@ class SqlServerConnector:
     def introspect(
         self, target: ProbeInput, schema: str | None, deadline: Deadline
     ) -> SchemaMetadata:
-        assert target.settings.database is not None
+        return self.inspect(target, schema, deadline)[0]
+
+    def inspect(
+        self, target: ProbeInput, schema: str | None, deadline: Deadline
+    ) -> tuple[SchemaMetadata, str | None]:
         with self._connection(target, deadline) as (connection, driver):
+            with closing(connection.cursor()) as cursor:
+                cursor.execute("BEGIN TRANSACTION")
+            result = self.snapshot(connection, driver, target, schema, deadline)
+            with closing(connection.cursor()) as cursor:
+                cursor.execute("ROLLBACK TRANSACTION")
+            return result
 
-            def read(query: str, values: tuple[object, ...]) -> Rows:
-                try:
-                    with closing(connection.cursor()) as cursor:
-                        cursor.execute(query, *values)
-                        return cursor.fetchall()
-                except driver.Error as error:
-                    raise ProbeFailure(self._error_code(error, deadline)) from None
+    @classmethod
+    def snapshot(
+        cls,
+        connection: OdbcConnection,
+        driver: OdbcDriver,
+        target: ProbeInput,
+        schema: str | None,
+        deadline: Deadline,
+    ) -> tuple[SchemaMetadata, str | None]:
+        assert target.settings.database is not None
 
-            return read_metadata(
-                read, SQLSERVER_METADATA, target.settings.database, schema, deadline
-            )
+        read = cls.reader(connection, driver, deadline)
+        metadata = read_metadata(
+            read, SQLSERVER_METADATA, target.settings.database, schema, deadline
+        )
+        if (
+            schema
+            and not metadata.partial
+            and target.settings.auth is Authentication.INTEGRATED
+            and target.settings.tls is TlsVerification.FULL
+            and target.settings.port
+        ):
+            try:
+                return metadata, evidence(read, metadata)
+            except ProbeFailure as failure:
+                if failure.code in (ProbeCode.TIMEOUT, ProbeCode.CANCELLED):
+                    raise
+                # Schema Explorer still works where policy metadata is unavailable.
+        return metadata, None
+
+    @classmethod
+    def reader(
+        cls, connection: OdbcConnection, driver: OdbcDriver, deadline: Deadline
+    ) -> Read:
+        def read(query: str, values: tuple[object, ...]) -> Rows:
+            deadline.remaining()
+            try:
+                with closing(connection.cursor()) as cursor:
+                    cursor.execute(query, *values)
+                    return cursor.fetchall()
+            except driver.Error as error:
+                raise ProbeFailure(cls._error_code(error, deadline)) from None
+
+        return read
 
     @contextmanager
     def _connection(
