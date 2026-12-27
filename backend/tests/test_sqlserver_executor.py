@@ -107,6 +107,17 @@ class Image:
         return self.parts[sql]
 
 
+def test_dba_and_reader_inventory_v1_vector(metadata: SchemaMetadata) -> None:
+    image = Image()
+    identity = image.parts[policy._IDENTITY][0]
+    identity[5] = "01234567-89AB-4CDE-8FAB-0123456789AB"
+    # Synthetic Windows account S-1-5-21-1-2-3-1001.
+    identity[9] = "010500000000000515000000010000000200000003000000E9030000"
+    expected = "db70a08a618904824bf06f190556cbcab15a59c36d7efb7a18346d2ca2a464dc"
+    assert policy.inventory(image, metadata, "reader") == expected
+    assert policy.evidence(image, metadata) == expected
+
+
 @pytest.mark.parametrize(
     "part",
     [policy._READER, policy._IDENTITY, policy._TABLE, policy._COLUMNS, policy._GRANTS],
