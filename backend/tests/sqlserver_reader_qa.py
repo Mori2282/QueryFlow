@@ -263,7 +263,7 @@ def main() -> int:
             stack.callback(manager.close)
             catalog = SchemaCatalog(manager)
             stack.callback(catalog.close)
-            executor = QueryExecutor(manager, catalog, sqlserver_pin=pin)
+            executor = QueryExecutor(manager, catalog)
             stack.callback(executor.close)
             profile = manager.create(
                 ProfileInput(
@@ -303,5 +303,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     if sys.argv[1:] == [WORKER_FLAG]:
-        raise SystemExit(worker_main(sqlserver_pin=deployment_pin()))
+        raise SystemExit(worker_main())
     raise SystemExit(main())

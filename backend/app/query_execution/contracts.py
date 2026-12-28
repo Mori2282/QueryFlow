@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from app.connectors.domain import ProbeCode
+from app.query_execution.admission import PublicationRef
 from app.sql_guard.contracts import UsedRelation, ValidationResult
 
 MAX_RESULTS = 8
@@ -108,6 +109,7 @@ class QueryJob(ExecutionModel):
 
 
 class VerifiedQuery(ExecutionModel):
+    publication: PublicationRef | None = Field(default=None, repr=False)
     sql: Annotated[str, StringConstraints(min_length=1, max_length=16 * 1024)] = Field(
         repr=False
     )

@@ -9,7 +9,12 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, field_validator
 
-from app.connections.domain import Authentication, ConnectionKind, Revision
+from app.connections.domain import (
+    Authentication,
+    ConnectionKind,
+    ProfileSettings,
+    Revision,
+)
 from app.connections.repository import ProfileNotFound
 from app.connections.service import ConnectionManager, ProbeVersion
 from app.connectors.domain import IntrospectionResult, ProbeCode, ProbeInput
@@ -21,6 +26,9 @@ from app.connectors.metadata import (
     SchemaMetadata,
 )
 from app.connectors.worker import run_introspection
+from app.query_execution import windows_admission
+from app.query_execution.admission import AdmissionSession, AdmissionWindow
+from app.query_execution.admission_contracts import AdmissionDenied, InventoryBinding
 
 CATALOG_TTL = 15 * 60
 MAX_CATALOGS = 12
@@ -95,6 +103,13 @@ class CatalogState(MetadataModel):
     structure_changed: bool = False
 
 
+@dataclass(frozen=True)
+class _Grant:
+    profile: ProfileSettings
+    binding: InventoryBinding
+    window: AdmissionWindow
+
+
 @dataclass
 class _Entry:
     state: CatalogState
@@ -102,6 +117,7 @@ class _Entry:
     cancelled: Event = field(default_factory=Event)
     expires: float = 0
     execution_evidence: str | None = field(default=None, repr=False)
+    grant: _Grant | None = field(default=None, repr=False)
 
 
 class SchemaCatalog:
@@ -113,6 +129,7 @@ class SchemaCatalog:
         ] = run_introspection,
     ) -> None:
         self._profiles = profiles
+        self._admissions = AdmissionSession(windows_admission.read_trusted)
         self._run = run
         self._lock = RLock()
         self._entries: dict[UUID, _Entry] = {}
@@ -121,6 +138,41 @@ class SchemaCatalog:
         self._closed = False
 
     def read(self, source: UUID) -> CatalogState | None:
+        state = self._local(source)
+        if (
+            state
+            and state.snapshot
+            and state.snapshot.dialect is ConnectionKind.SQL_SERVER
+        ):
+            self.window_for(state.snapshot)
+            return self._local(source)
+        return state
+
+    def window_for(self, snapshot: CatalogSnapshot) -> AdmissionWindow | None:
+        source = snapshot.source_id
+        with self._lock:
+            entry = self._entries.get(source)
+            if not entry or entry.state.snapshot is not snapshot or not entry.grant:
+                return None
+            grant = entry.grant
+        # Never block the catalog lock on Win32. Recheck after the external read.
+        try:
+            window = self._admissions.check(
+                grant.profile,
+                windows_admission.process_sid(),
+                grant.binding,
+                expected=grant.window.reference,
+            )
+        except (AdmissionDenied, OSError):
+            self.invalidate_execution_snapshot(source, snapshot)
+            return None
+        with self._lock:
+            current = self._local(source)
+            if current and current.snapshot is snapshot and entry.grant is grant:
+                return window
+        return None
+
+    def _local(self, source: UUID) -> CatalogState | None:
         with self._lock:
             entry = self._entries.get(source)
             try:
@@ -142,6 +194,7 @@ class SchemaCatalog:
             if entry is not None:
                 entry.cancelled.set()
                 entry.execution_evidence = None
+                entry.grant = None
                 entry.state = CatalogState(
                     operation_id=entry.state.operation_id, status=CatalogStatus.STALE
                 )
@@ -150,7 +203,7 @@ class SchemaCatalog:
         self, source: UUID
     ) -> tuple[CatalogSnapshot, str | None] | None:
         with self._lock:
-            state = self.read(source)
+            state = self._local(source)
             if (
                 state is None
                 or state.status is not CatalogStatus.READY
@@ -217,6 +270,7 @@ class SchemaCatalog:
                         previous.execution_evidence
                         if prior is not None and previous
                         else None,
+                        previous.grant if prior and previous else None,
                     ),
                     daemon=True,
                 )
@@ -244,9 +298,41 @@ class SchemaCatalog:
         schema: str | None,
         prior: CatalogSnapshot | None,
         prior_evidence: str | None,
+        prior_grant: _Grant | None,
     ) -> None:
+        before = None
+        grant = None
         try:
+            if target.settings.kind is ConnectionKind.SQL_SERVER and schema:
+                try:
+                    _, before = self._admissions.endpoint(
+                        target.settings, windows_admission.process_sid()
+                    )
+                except (AdmissionDenied, OSError):
+                    pass
             result = self._run(target, schema, entry.cancelled)
+            observed = result.sqlserver_binding
+            if (
+                before
+                and observed
+                and result.metadata
+                and not result.metadata.partial
+                and schema == result.metadata.schema_name == observed.schema_name
+                and result.metadata.database == observed.database
+                and len(result.metadata.relations) == 1
+                and result.metadata.relations[0].name == observed.table
+                and observed.inventory_sha256 == result.execution_evidence
+            ):
+                try:
+                    after = self._admissions.check(
+                        target.settings,
+                        windows_admission.process_sid(),
+                        observed,
+                        expected=before.reference,
+                    )
+                    grant = _Grant(target.settings, observed, after)
+                except (AdmissionDenied, OSError):
+                    pass
         except Exception:
             result = IntrospectionResult(
                 code=ProbeCode.INTERNAL_ERROR, elapsed_ms=0, metadata=None
@@ -255,7 +341,7 @@ class SchemaCatalog:
             try:
                 if entry.state.status is CatalogStatus.STALE:
                     return
-                current = self.read(source)
+                current = self._local(source)
                 if current is None or current.status is CatalogStatus.STALE:
                     return
                 if entry.cancelled.is_set():
@@ -265,6 +351,7 @@ class SchemaCatalog:
                 elif result.metadata is None:
                     entry.state = self._failed(entry, ProbeCode.INTERNAL_ERROR)
                 else:
+                    entry.grant = grant
                     self._save(
                         source,
                         entry,
@@ -273,6 +360,8 @@ class SchemaCatalog:
                         prior,
                         result.execution_evidence,
                         prior_evidence,
+                        (grant.window.reference if grant else None)
+                        != (prior_grant.window.reference if prior_grant else None),
                     )
             except ProfileNotFound:
                 pass
@@ -291,11 +380,13 @@ class SchemaCatalog:
         prior: CatalogSnapshot | None,
         evidence: str | None = None,
         prior_evidence: str | None = None,
+        publication_changed: bool = False,
     ) -> None:
         same = (
             prior is not None
             and prior.metadata == metadata
             and prior_evidence == evidence
+            and not publication_changed
             and not metadata.partial
         )
         entry.execution_evidence = evidence
@@ -316,13 +407,17 @@ class SchemaCatalog:
             status=CatalogStatus.READY,
             snapshot=snapshot,
             structure_changed=prior is not None
-            and (prior.metadata != metadata or prior_evidence != evidence),
+            and (
+                prior.metadata != metadata
+                or prior_evidence != evidence
+                or publication_changed
+            ),
         )
         entry.expires = monotonic() + CATALOG_TTL
 
     def cancel(self, source: UUID, operation: UUID) -> CatalogState:
         with self._lock:
-            state = self.read(source)
+            state = self._local(source)
             if state is None or state.operation_id != operation:
                 raise CatalogConflict
             if state.status is CatalogStatus.RUNNING:
@@ -335,8 +430,9 @@ class SchemaCatalog:
             return state
 
     def set_scope(self, source: UUID, value: CatalogScopeUpdate) -> CatalogState:
+        self.read(source)
         with self._lock:
-            state = self.read(source)
+            state = self._local(source)
             if (
                 state is None
                 or state.snapshot is None

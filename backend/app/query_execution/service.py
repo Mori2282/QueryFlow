@@ -58,14 +58,11 @@ class QueryExecutor:
         profiles: ConnectionManager,
         catalog: SchemaCatalog,
         *,
-        sqlserver_pin: str | None = None,
         run: Callable[
             [ProbeInput, VerifiedQuery, Callable[[], bool], float], QueryResult
         ] = run_query,
     ) -> None:
         self._profiles = profiles
-        # Supplied only by trusted composition, never by a profile or the WebView.
-        self._sqlserver_pin = sqlserver_pin
         self._catalog = catalog
         self._guard = SqlGuard(catalog)
         self._run = run
@@ -83,12 +80,14 @@ class QueryExecutor:
         if state is None:
             raise QueryFailure(QueryCode.STALE_SCOPE)
         snapshot, evidence = state
+        window = (
+            self._catalog.window_for(snapshot)
+            if snapshot.dialect is ConnectionKind.SQL_SERVER
+            else None
+        )
         if evidence is None or (
             snapshot.dialect not in (ConnectionKind.SQLITE, ConnectionKind.POSTGRESQL)
-            and not (
-                snapshot.dialect is ConnectionKind.SQL_SERVER
-                and evidence == self._sqlserver_pin
-            )
+            and window is None
         ):
             raise QueryFailure(QueryCode.UNSUPPORTED_SOURCE)
         decision = self._guard.validate(source, sql)
@@ -100,6 +99,9 @@ class QueryExecutor:
                 limits=limits,
                 expires_in_seconds=0,
             )
+        expires = monotonic() + PREVIEW_TTL
+        if window:
+            expires = window.limit(expires)
         prepared = _Prepared(
             validation,
             snapshot,
@@ -107,10 +109,11 @@ class QueryExecutor:
                 sql=decision.canonical_sql,
                 canonical_version=validation.canonical_version,
                 evidence=evidence,
+                publication=window.reference if window else None,
                 objects=validation.used_objects,
                 limits=limits,
             ),
-            monotonic() + PREVIEW_TTL,
+            expires,
         )
         with self._lock:
             self._ensure_open()
@@ -124,7 +127,9 @@ class QueryExecutor:
             validation=validation,
             canonical_sql=decision.canonical_sql,
             limits=limits,
-            expires_in_seconds=PREVIEW_TTL,
+            expires_in_seconds=PREVIEW_TTL
+            if not window
+            else max(0, int(expires - monotonic())),
         )
 
     def start(self, confirmation: QueryConfirmation) -> QueryJob:
@@ -169,7 +174,7 @@ class QueryExecutor:
                 )
             except (ProfileConflict, ProfileNotFound, StorageUnavailable):
                 raise QueryFailure(QueryCode.STALE_SCOPE) from None
-            if not self._live(prepared):
+            if not self._live(prepared, query.limits.timeout_seconds):
                 raise QueryFailure(QueryCode.STALE_SCOPE)
 
             target = ProbeInput(
@@ -257,12 +262,20 @@ class QueryExecutor:
         except (ProfileNotFound, StorageUnavailable):
             return None
 
-    def _live(self, prepared: _Prepared) -> bool:
+    def _live(self, prepared: _Prepared, budget: int = 0) -> bool:
         info = prepared.validation
         current = self._current(info.source_id)
         if current is None:
             return False
         snapshot, evidence = current
+        if snapshot.dialect is ConnectionKind.SQL_SERVER:
+            window = self._catalog.window_for(snapshot)
+            if (
+                not window
+                or window.reference != prepared.query.publication
+                or window.expires - monotonic() <= budget
+            ):
+                return False
         return (
             snapshot.version == prepared.snapshot.version == info.catalog_version
             and snapshot.scope_revision
@@ -305,3 +318,9 @@ class QueryExecutor:
                 result = QueryResult(code=ProbeCode.TIMEOUT)
             job.result = result
             job.expires = monotonic() + RESULT_TTL
+            if prepared.query.publication and result.code == ProbeCode.OK:
+                window = self._catalog.window_for(prepared.snapshot)
+                if window is None or window.reference != prepared.query.publication:
+                    job.result = QueryResult(code=QueryCode.STALE_SCOPE)
+                else:
+                    job.expires = window.limit(job.expires)

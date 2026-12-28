@@ -16,7 +16,8 @@ from app.connectors.domain import (
 )
 from app.connectors.metadata import SchemaMetadata
 from app.connectors.server_metadata import SQLSERVER_METADATA, Read, Rows, read_metadata
-from app.connectors.sqlserver_policy import evidence
+from app.connectors.sqlserver_policy import binding
+from app.query_execution.admission_contracts import AdmissionDenied, InventoryBinding
 
 DRIVER = "ODBC Driver 18 for SQL Server"
 # ODBC reports Schannel HRESULTs even when its diagnostic text is localized.
@@ -130,7 +131,7 @@ class SqlServerConnector:
 
     def inspect(
         self, target: ProbeInput, schema: str | None, deadline: Deadline
-    ) -> tuple[SchemaMetadata, str | None]:
+    ) -> tuple[SchemaMetadata, InventoryBinding | None]:
         with self._connection(target, deadline) as (connection, driver):
             with closing(connection.cursor()) as cursor:
                 cursor.execute("BEGIN TRANSACTION")
@@ -147,7 +148,7 @@ class SqlServerConnector:
         target: ProbeInput,
         schema: str | None,
         deadline: Deadline,
-    ) -> tuple[SchemaMetadata, str | None]:
+    ) -> tuple[SchemaMetadata, InventoryBinding | None]:
         assert target.settings.database is not None
 
         read = cls.reader(connection, driver, deadline)
@@ -162,7 +163,9 @@ class SqlServerConnector:
             and target.settings.port
         ):
             try:
-                return metadata, evidence(read, metadata)
+                return metadata, binding(read, metadata, target.settings.host or "")
+            except (AdmissionDenied, ValueError):
+                return metadata, None
             except ProbeFailure as failure:
                 if failure.code in (ProbeCode.TIMEOUT, ProbeCode.CANCELLED):
                     raise

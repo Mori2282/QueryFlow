@@ -65,6 +65,7 @@ def _inspect(
     deadline: Deadline,
 ) -> IntrospectionResult:
     evidence = None
+    binding = None
 
     def capture(stream: BinaryIO) -> None:
         nonlocal evidence
@@ -75,7 +76,8 @@ def _inspect(
         if target.settings.kind is ConnectionKind.POSTGRESQL:
             metadata, evidence = PostgresConnector().inspect(target, schema, deadline)
         elif target.settings.kind is ConnectionKind.SQL_SERVER:
-            metadata, evidence = SqlServerConnector().inspect(target, schema, deadline)
+            metadata, binding = SqlServerConnector().inspect(target, schema, deadline)
+            evidence = binding.inventory_sha256 if binding else None
         else:
             metadata = SqliteConnector().introspect(
                 target, schema, deadline, capture=capture if schema == "main" else None
@@ -86,12 +88,13 @@ def _inspect(
             elapsed_ms=0,
             metadata=metadata,
             execution_evidence=evidence,
+            sqlserver_binding=binding,
         )
     except ProbeFailure as failure:
         return IntrospectionResult(code=failure.code, elapsed_ms=0, metadata=None)
 
 
-def worker_main(*, sqlserver_pin: str | None = None) -> int:
+def worker_main() -> int:
     try:
         frame = sys.stdin.buffer.readline(MAX_QUERY_FRAME + 1)
         if len(frame) > MAX_QUERY_FRAME:
@@ -110,10 +113,8 @@ def worker_main(*, sqlserver_pin: str | None = None) -> int:
             if payload.query is None:
                 return 1
             try:
-                # The frame cannot opt an ordinary sidecar into a DBA deployment.
-                if (
-                    target.settings.kind is ConnectionKind.SQL_SERVER
-                    and sqlserver_pin != payload.query.evidence
+                if (target.settings.kind is ConnectionKind.SQL_SERVER) != (
+                    payload.query.publication is not None
                 ):
                     raise QueryFailure(QueryCode.UNSUPPORTED_SOURCE)
                 if target.settings.kind in SERVER_EXECUTORS:

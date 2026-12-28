@@ -3,13 +3,17 @@
 import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Event
 from time import monotonic
 from typing import Any, cast
 
 import pytest
+from test_sqlserver_admission import SID
+from test_sqlserver_admission import TARGET as BINDING
 
+from administration.publisher import issue
 from app.connections.domain import (
     Authentication,
     ConnectionKind,
@@ -21,6 +25,9 @@ from app.connectors.domain import Deadline, ProbeCode, ProbeFailure, ProbeInput
 from app.connectors.metadata import SchemaMetadata
 from app.connectors.sqlserver import OdbcConnection, OdbcDriver, SqlServerConnector
 from app.connectors.worker import run_query
+from app.query_execution import windows_admission
+from app.query_execution.admission import PublicationRef
+from app.query_execution.admission_contracts import InventoryBinding, parse_document
 from app.query_execution.contracts import (
     QueryCode,
     QueryFailure,
@@ -188,7 +195,13 @@ TARGET = ProbeInput(
     None,
     None,
 )
+OBSERVED = BINDING.model_copy(
+    update={"host": "127.0.0.1", "inventory_sha256": "1" * 64}
+)
+RAW = issue(OBSERVED, None, datetime.now(UTC).replace(microsecond=0))
+REF = PublicationRef(parse_document(RAW).publication_id, 1, sha256(RAW).hexdigest())
 QUERY = VerifiedQuery(
+    publication=REF,
     sql=SQL,
     canonical_version=sha256(SQL.encode()).hexdigest(),
     evidence="1" * 64,
@@ -240,14 +253,16 @@ class Session:
 @pytest.fixture
 def db(metadata: SchemaMetadata, monkeypatch: pytest.MonkeyPatch) -> Session:
     session = Session()
+    monkeypatch.setattr(windows_admission, "read_trusted", lambda: RAW)
+    monkeypatch.setattr(windows_admission, "process_sid", lambda: SID)
     monkeypatch.setattr(SqlServerConnector, "_connection", session.open)
 
     def inspect(
         self: SqlServerConnector, connection: OdbcConnection, *args: object
-    ) -> tuple[SchemaMetadata, str]:
+    ) -> tuple[SchemaMetadata, InventoryBinding]:
         assert connection is cast(OdbcConnection, session)
         assert session.statements[-1].endswith("BEGIN TRANSACTION")
-        return metadata, QUERY.evidence
+        return metadata, OBSERVED
 
     monkeypatch.setattr(SqlServerConnector, "snapshot", inspect)
     return session
@@ -290,9 +305,30 @@ def test_unprovisioned_worker_denies_sql_server_before_connecting() -> None:
         target = ProbeInput(
             TARGET.settings.model_copy(update={"port": reserved.getsockname()[1]})
         )
-        result = run_query(target, QUERY, lambda: False, monotonic() + 10)
+        result = run_query(
+            target,
+            QUERY.model_copy(update={"publication": None}),
+            lambda: False,
+            monotonic() + 10,
+        )
     assert result.code == QueryCode.UNSUPPORTED_SOURCE
     assert not result.rows
+
+
+@pytest.mark.parametrize("valid_checks", [0, 1, 2])
+def test_independent_worker_checks(
+    db: Session, monkeypatch: pytest.MonkeyPatch, valid_checks: int
+) -> None:
+    reads = iter([RAW] * valid_checks + [b"invalid"])
+    monkeypatch.setattr(windows_admission, "read_trusted", lambda: next(reads))
+    with pytest.raises(QueryFailure, match=QueryCode.STALE_SCOPE):
+        execute_sqlserver(
+            TARGET,
+            VerifiedQuery.model_validate_json(QUERY.model_dump_json()),
+            Deadline(monotonic() + 3, lambda: False),
+        )
+    assert db.closed == (valid_checks > 0)
+    assert (SQL in db.statements) == (valid_checks == 2)
 
 
 @pytest.mark.parametrize("limit", [1, 2])

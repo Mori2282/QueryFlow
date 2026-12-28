@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.connections.domain import Authentication, ConnectionKind, ProfileSettings
 from app.connectors.metadata import SchemaMetadata
+from app.query_execution.admission_contracts import InventoryBinding
 
 
 class ProbeCode(StrEnum):
@@ -41,6 +42,7 @@ class ProbeResult(BaseModel):
 
 
 class IntrospectionResult(ProbeResult):
+    sqlserver_binding: InventoryBinding | None = Field(default=None, repr=False)
     metadata: SchemaMetadata | None
     execution_evidence: str | None = Field(default=None, repr=False)
 

@@ -12,6 +12,9 @@ from app.connections.domain import Authentication, ConnectionKind, TlsVerificati
 from app.connectors.domain import Deadline, ProbeCode, ProbeFailure, ProbeInput
 from app.connectors.metadata import ColumnOrigin
 from app.connectors.sqlserver import OdbcCursor, OdbcDriver, SqlServerConnector
+from app.query_execution import windows_admission
+from app.query_execution.admission import AdmissionSession
+from app.query_execution.admission_contracts import AdmissionDenied
 from app.query_execution.contracts import (
     Cell,
     QueryCode,
@@ -99,6 +102,11 @@ def execute_sqlserver(
         or settings.auth is not Authentication.INTEGRATED
         or settings.tls is not TlsVerification.FULL
         or not settings.port
+        or query.publication is None
+        or any(
+            value is not None
+            for value in (target.password, target.path, target.identity)
+        )
         or len(query.objects) != 1
     ):
         raise QueryFailure(QueryCode.UNSUPPORTED_SOURCE)
@@ -108,7 +116,19 @@ def execute_sqlserver(
         deadline.cancelled,
     )
     connector = SqlServerConnector()
+    session = AdmissionSession(windows_admission.read_trusted)
     try:
+        doc, window = session.endpoint(
+            settings, windows_admission.process_sid(), expected=query.publication
+        )
+        if (
+            window.expires <= deadline.expires
+            or doc.inventory_sha256 != query.evidence
+            or doc.schema_name != dependency.schema_name
+            or doc.table != dependency.relation
+        ):
+            raise QueryFailure(QueryCode.STALE_SCOPE)
+        opening.remaining()
         # Non-pooled ODBC session, no reconnect. Disconnect also rolls back
         # on any error or cancellation before the explicit rollback below.
         with connector._connection(target, opening) as (db, driver):
@@ -120,10 +140,10 @@ def execute_sqlserver(
                     "SET ARITHABORT ON; SET NOCOUNT ON; SET LOCK_TIMEOUT 1000; "
                     "BEGIN TRANSACTION"
                 )
-            metadata, pin = connector.snapshot(
+            metadata, observed = connector.snapshot(
                 db, driver, target, dependency.schema_name, deadline
             )
-            if pin != query.evidence:
+            if observed is None or metadata.partial or len(metadata.relations) != 1:
                 raise QueryFailure(QueryCode.STALE_SCOPE)
             table = metadata.relations[0]
             if table.name != dependency.relation or not set(dependency.columns) <= {
@@ -132,11 +152,28 @@ def execute_sqlserver(
                 raise QueryFailure(QueryCode.STALE_SCOPE)
             db.timeout = max(1, int(deadline.remaining()))
             with closing(db.cursor()) as cursor:
+                # The worker owns its own handle, clock and physical observation.
+                window = session.check(
+                    settings,
+                    windows_admission.process_sid(),
+                    observed,
+                    expected=query.publication,
+                )
+                if window.expires <= deadline.expires:
+                    raise QueryFailure(QueryCode.STALE_SCOPE)
                 result = _read(cursor, driver, query, deadline)
             with closing(db.cursor()) as cursor:
                 cursor.execute("ROLLBACK TRANSACTION")
-            deadline.remaining()
-            return result
+        session.check(
+            settings,
+            windows_admission.process_sid(),
+            observed,
+            expected=query.publication,
+        )
+        deadline.remaining()
+        return result
+    except (AdmissionDenied, OSError):
+        raise QueryFailure(QueryCode.STALE_SCOPE) from None
     except ProbeFailure as failure:
         if failure.code in (ProbeCode.CANCELLED, ProbeCode.TIMEOUT):
             raise

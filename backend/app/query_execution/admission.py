@@ -1,4 +1,4 @@
-"""In-memory checks for one machine publication. No registry or execution hooks."""
+"""State and clock checks for one trusted publication per process."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -7,7 +7,10 @@ from hashlib import sha256
 from math import isfinite
 from threading import Lock
 from time import monotonic
+from typing import Annotated
 from uuid import UUID
+
+from pydantic import Field
 
 from app.connections.domain import (
     Authentication,
@@ -18,6 +21,7 @@ from app.connections.domain import (
 from app.query_execution.admission_contracts import (
     ActiveAdmission,
     AdmissionDenied,
+    Digest,
     InventoryBinding,
     Revocation,
     parse_document,
@@ -27,8 +31,8 @@ from app.query_execution.admission_contracts import (
 @dataclass(frozen=True)
 class PublicationRef:
     publication_id: UUID
-    generation: int
-    digest: str = field(repr=False)
+    generation: Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
+    digest: Digest = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -105,16 +109,15 @@ class AdmissionSession:
             raise AdmissionDenied
         return doc, AdmissionWindow(ref, self._expires), tick
 
-    def check(
+    def endpoint(
         self,
         profile: ProfileSettings,
         process_sid: str,
-        binding: InventoryBinding,
         *,
         expected: PublicationRef | None = None,
         required_seconds: int = 0,
-    ) -> AdmissionWindow:
-        """Check a snapshot or recheck its exact reference, including the job budget."""
+    ) -> tuple[ActiveAdmission, AdmissionWindow]:
+        """Only for preflight. A physical observation is still required."""
         with self._lock:
             try:
                 doc, window, tick = self._observe()
@@ -141,12 +144,29 @@ class AdmissionSession:
                 or profile.port != doc.port
                 or profile.database != doc.database
                 or process_sid != doc.reader_sid
-                or type(binding) is not InventoryBinding
-                or type(binding.port) is not int
-                or any(
-                    getattr(binding, key) != getattr(doc, key)
-                    for key in InventoryBinding.model_fields
-                )
             ):
                 raise AdmissionDenied
-            return window
+            return doc, window
+
+    def check(
+        self,
+        profile: ProfileSettings,
+        process_sid: str,
+        binding: InventoryBinding,
+        *,
+        expected: PublicationRef | None = None,
+        required_seconds: int = 0,
+    ) -> AdmissionWindow:
+        doc, window = self.endpoint(
+            profile, process_sid, expected=expected, required_seconds=required_seconds
+        )
+        if (
+            type(binding) is not InventoryBinding
+            or type(binding.port) is not int
+            or any(
+                getattr(binding, key) != getattr(doc, key)
+                for key in InventoryBinding.model_fields
+            )
+        ):
+            raise AdmissionDenied
+        return window
