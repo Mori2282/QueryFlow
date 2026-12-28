@@ -8,6 +8,7 @@ from time import monotonic, sleep
 from uuid import UUID
 
 import pytest
+from sqlserver_vectors import LARGE, LONG, READ, THOUSAND, WIDE
 from test_query_executor import accept, wait
 from test_sqlserver_admission import SID
 from test_sqlserver_executor import OBSERVED, RAW, REF, SQL, TARGET
@@ -107,6 +108,25 @@ def select(catalog: SchemaCatalog, source: UUID) -> None:
 
 
 Context = tuple[Policy, SchemaCatalog, UUID, QueryExecutor]
+
+
+def test_external_workload_is_inside_guard_subset(admitted: Context) -> None:
+    _, catalog, source, executor = admitted
+    select(catalog, source)
+    state = catalog.execution_snapshot(source)
+    assert state
+    snapshot = state[0]
+    catalog.set_scope(
+        source,
+        CatalogScopeUpdate(
+            version=snapshot.version,
+            scope_revision=snapshot.scope_revision,
+            selection=(CatalogSelection(relation="items", columns=("id", "amount")),),
+        ),
+    )
+    for sql in (READ, LONG, LARGE, THOUSAND, WIDE):
+        preview = executor.preview(source, sql.replace("sample", "items"))
+        assert preview.canonical_sql, preview.validation.reasons
 
 
 @pytest.mark.parametrize("rotate", [True, False])

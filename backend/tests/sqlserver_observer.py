@@ -21,9 +21,9 @@ from app.connectors.sqlserver_policy import inventory
 from app.sql_guard.service import SqlGuard
 
 if TYPE_CHECKING or not __package__:
-    from sqlserver_reader_qa import LONG, check, signal, wait_signal
+    from sqlserver_vectors import LONG, check, signal, wait_signal
 else:
-    from tests.sqlserver_reader_qa import LONG, check, signal, wait_signal
+    from tests.sqlserver_vectors import LONG, check, signal, wait_signal
 
 ROOT = Path(__file__).resolve().parents[2]
 DSN = (

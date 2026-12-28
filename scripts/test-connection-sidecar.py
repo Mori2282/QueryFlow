@@ -131,6 +131,17 @@ def check_odbc_failure(request, base, *, expect_driver):
             },
             expected=201,
         )
+        route = f"{base}/{profile['id']}/read-check"
+        status = request("GET", route)
+        assert status["availability"] == "unavailable" and not status["catalog"]
+        request(
+            "POST",
+            route + "/preview",
+            {"scope_revision": "00000000-0000-4000-8000-000000000001"},
+            expected=409,
+        )
+        request("POST", route + "/confirm", {"consent": False}, expected=422)
+        print("Packaged read check rejected an unbound profile and missing preview.")
         code = result(request, f"{base}/{profile['id']}")
     expected = {"timeout", "server_unavailable"}
     if not expect_driver:

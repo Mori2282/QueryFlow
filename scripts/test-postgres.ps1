@@ -127,7 +127,7 @@ GRANT SELECT ON analytics.orders, analytics.series TO qf_reader;
         'tests/test_sql_guard.py::test_canonical_query_on_postgres_tls_fixture',
         'tests/test_guard_targeted_r3.py::test_postgres_original_and_canonical_return_expected_rows')
         if ($ExecutorWorker) {
-            $binary = Join-Path $root 'dist/check-postgres-executor/queryflow-backend.exe'
+            $binary = Join-Path $root 'dist/windows/release/queryflow-backend.exe'
             if (!(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Build the executor worker first' }
             Invoke-Checked $python @('-c', @'
 import sys
