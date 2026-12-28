@@ -116,6 +116,19 @@ def test_dba_and_reader_inventory_v1_vector(metadata: SchemaMetadata) -> None:
     expected = "db70a08a618904824bf06f190556cbcab15a59c36d7efb7a18346d2ca2a464dc"
     assert policy.inventory(image, metadata, "reader") == expected
     assert policy.evidence(image, metadata) == expected
+    reader = policy.binding(image, metadata, "localhost")
+    assert reader == policy.binding(
+        image, metadata, "localhost", inspected_user="reader"
+    )
+    assert reader.inventory_sha256 == expected
+    assert reader.reader_sid == "S-1-5-21-1-2-3-1001"
+    assert str(reader.database_guid) == identity[5].lower()
+    assert (reader.server_name, reader.port) == ("host", 14330)
+    assert (reader.database, reader.schema_name, reader.table) == (
+        "example",
+        "sales",
+        "items",
+    )
 
 
 @pytest.mark.parametrize(

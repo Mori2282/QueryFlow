@@ -11,6 +11,7 @@ from app.connectors.metadata import (
     SchemaMetadata,
 )
 from app.connectors.server_metadata import Read, Rows
+from app.query_execution.admission_contracts import AdmissionDenied, InventoryBinding
 
 # The administrator and the reader independently compute the same image. Never
 # trust the reader's view of an empty catalog as proof that no RLS exists.
@@ -148,7 +149,9 @@ def _matches(metadata: SchemaMetadata, table: Rows, columns: Rows) -> bool:
     return key
 
 
-def inventory(read: Read, metadata: SchemaMetadata, reader: str) -> str | None:
+def _image(
+    read: Read, metadata: SchemaMetadata, reader: str
+) -> tuple[str, Rows] | None:
     identity = read(_IDENTITY, (reader,))
     if (
         len(identity) != 1
@@ -175,7 +178,55 @@ def inventory(read: Read, metadata: SchemaMetadata, reader: str) -> str | None:
         [tuple(r) for r in columns],
         metadata.model_dump(mode="json"),
     )
-    return sha256(json.dumps(image, separators=(",", ":")).encode()).hexdigest()
+    return sha256(
+        json.dumps(image, separators=(",", ":")).encode()
+    ).hexdigest(), identity
+
+
+def inventory(read: Read, metadata: SchemaMetadata, reader: str) -> str | None:
+    image = _image(read, metadata, reader)
+    return image[0] if image else None
+
+
+def binding(
+    read: Read,
+    metadata: SchemaMetadata,
+    host: str,
+    *,
+    inspected_user: str | None = None,
+) -> InventoryBinding:
+    """Derive every published identity field from the same v1 image as its hash."""
+    if inspected_user is None:
+        actor = read(_READER, ())
+        if len(actor) != 1 or not actor[0][0]:
+            raise AdmissionDenied
+        inspected_user = actor[0][0]
+    image = _image(read, metadata, inspected_user)
+    if not image:
+        raise AdmissionDenied
+    digest, identity = image
+    server, _, port, _, database, guid, _, _, user, sid = identity[0]
+    # Binary SID: revision, count, 48-bit authority, little-endian subauthorities.
+    raw = bytes.fromhex(sid)
+    if len(raw) != 28 or raw[:8] != bytes.fromhex("0105000000000005"):
+        raise AdmissionDenied
+    account = "S-1-5" + "".join(
+        f"-{int.from_bytes(raw[i : i + 4], 'little')}" for i in range(8, 28, 4)
+    )
+    return InventoryBinding.model_validate(
+        dict(
+            host=host,
+            port=port,
+            database=database,
+            schema=metadata.schema_name,
+            table=metadata.relations[0].name,
+            serverName=server,
+            databaseGuid=guid.lower(),
+            readerSid=account,
+            databaseUser=user,
+            inventorySha256=digest,
+        )
+    )
 
 
 def evidence(read: Read, metadata: SchemaMetadata) -> str | None:
