@@ -44,6 +44,11 @@ fn main() -> tauri::Result<()> {
             backend::catalog::refresh_schema_catalog,
             backend::catalog::cancel_schema_catalog,
             backend::catalog::update_schema_scope,
+            backend::read_check::get_read_status,
+            backend::read_check::preview_read_check,
+            backend::read_check::confirm_read_check,
+            backend::read_check::get_read_check,
+            backend::read_check::cancel_read_check,
         ]);
     #[cfg(windows)]
     let builder = builder

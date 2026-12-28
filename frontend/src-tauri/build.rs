@@ -23,6 +23,11 @@ fn main() {
         "refresh_schema_catalog",
         "cancel_schema_catalog",
         "update_schema_scope",
+        "get_read_status",
+        "preview_read_check",
+        "confirm_read_check",
+        "get_read_check",
+        "cancel_read_check",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build QueryFlow Tauri metadata");

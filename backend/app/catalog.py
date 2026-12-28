@@ -148,6 +148,17 @@ class SchemaCatalog:
             return self._local(source)
         return state
 
+    def endpoint_available(self, source: UUID) -> bool:
+        """A status hint only. Never creates or updates an execution grant."""
+        profile = self._profiles.repository.get(source).profile
+        if profile.settings.kind is not ConnectionKind.SQL_SERVER:
+            return False
+        try:
+            self._admissions.endpoint(profile.settings, windows_admission.process_sid())
+        except (AdmissionDenied, OSError):
+            return False
+        return True
+
     def window_for(self, snapshot: CatalogSnapshot) -> AdmissionWindow | None:
         source = snapshot.source_id
         with self._lock:

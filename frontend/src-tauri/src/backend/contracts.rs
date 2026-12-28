@@ -602,6 +602,88 @@ pub(crate) struct ProfileVersion {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ReadAvailability {
+    #[serde(rename = "unavailable")]
+    Unavailable,
+    #[serde(rename = "refresh")]
+    Refresh,
+    #[serde(rename = "select_key")]
+    SelectKey,
+    #[serde(rename = "ready")]
+    Ready,
+    #[serde(rename = "stale")]
+    Stale,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadConsent {
+    pub(crate) validation_id: String,
+    pub(crate) query_version: String,
+    pub(crate) canonical_version: String,
+    pub(crate) consent: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadJob {
+    pub(crate) id: String,
+    pub(crate) outcome: ReadOutcome,
+    pub(crate) value: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) enum ReadOutcome {
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "value")]
+    Value,
+    #[serde(rename = "empty")]
+    Empty,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+    #[serde(rename = "timeout")]
+    Timeout,
+    #[serde(rename = "stale")]
+    Stale,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadPreview {
+    pub(crate) validation_id: String,
+    pub(crate) query_version: String,
+    pub(crate) canonical_version: String,
+    pub(crate) canonical_sql: String,
+    pub(crate) scope_revision: String,
+    pub(crate) schema_name: String,
+    pub(crate) relation: String,
+    pub(crate) column: String,
+    pub(crate) expires_in_seconds: i64,
+    pub(crate) timeout_seconds: i64,
+    pub(crate) result_bytes: i64,
+    pub(crate) rows: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadScope {
+    pub(crate) scope_revision: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReadStatus {
+    pub(crate) catalog: Option<CatalogStatus>,
+    pub(crate) availability: ReadAvailability,
+    pub(crate) valid_until: Option<String>,
+    pub(crate) scope_revision: Option<String>,
+    pub(crate) profile_revision: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) enum RelationDependency {
     #[serde(rename = "standalone")]
     Standalone,

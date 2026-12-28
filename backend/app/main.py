@@ -25,6 +25,7 @@ from app.api.contracts import (
 )
 from app.api.discovery import DiscoveryRequestError, discovery_router
 from app.api.health import router as health_router
+from app.api.read_check import read_check_router
 from app.catalog import SchemaCatalog
 from app.connections.credentials import CredentialStore
 from app.connections.repository import ProfileRepository
@@ -33,6 +34,7 @@ from app.connectors.jobs import ProbeJobs
 from app.discovery.domain import ProviderRegistry
 from app.discovery.jobs import DiscoveryJobs
 from app.discovery.providers import platform_registry
+from app.query_execution.contracts import QueryFailure
 from app.query_execution.service import QueryExecutor
 from app.storage import SettingsStore, StorageUnavailable
 
@@ -214,6 +216,15 @@ def create_app(
 
     source_errors = CONNECTION_ERRORS | CATALOG_ERRORS
 
+    @app.exception_handler(QueryFailure)
+    async def query_error(request: Request, error: QueryFailure) -> Response:
+        return error_response(
+            request,
+            409,
+            error.code.value,
+            "The read check is unavailable. Check the current scope and request a new preview.",
+        )
+
     async def connection_error(request: Request, error: Exception) -> Response:
         status, code, message, retryable = source_errors[type(error)]
         return error_response(request, status, code, message, retryable=retryable)
@@ -263,6 +274,7 @@ def create_app(
     api.include_router(discovery_router(discovery))
     api.include_router(connection_router(connections, probes, catalog))
     api.include_router(catalog_router(catalog))
+    api.include_router(read_check_router(catalog, queries))
     app.include_router(health_router)
     app.include_router(api)
     return app

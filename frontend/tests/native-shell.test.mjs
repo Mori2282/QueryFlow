@@ -396,7 +396,10 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
       },
     );
 
-    if (process.env.QUERYFLOW_QA_DISCOVERY === "1") {
+    if (
+      process.env.QUERYFLOW_QA_DISCOVERY === "1" ||
+      process.env.QUERYFLOW_QA_READ_STATUS === "1"
+    ) {
       await t.test(
         "a manual SQL Server profile saves before any discovery",
         async () => {
@@ -446,6 +449,25 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
             ],
             ["db.example", "TEST", null, "integrated", "unverified"],
           );
+          await waitFor(
+            "document.querySelector('.read-check')?.textContent.includes('READ_ONLY')",
+          );
+          assert.equal(
+            await evaluate(
+              "Boolean(document.querySelector('[data-action=preview-read]'))",
+            ),
+            false,
+          );
+          await savePreferences("light", "en");
+          await go("#/sources", ".read-check");
+          await waitFor(
+            "document.querySelector('.read-check')?.textContent.includes('DBA admission')",
+          );
+          await savePreferences("dark", "ru");
+          await go("#/sources", ".read-check");
+          await waitFor(
+            "document.querySelector('.read-check')?.textContent.includes('допуск администратора')",
+          );
           assert.equal(
             await evaluate(
               "Boolean(document.querySelector('.discovery-report'))",
@@ -460,7 +482,8 @@ test("Spatial Edition screens in the QueryFlow WebView2", {
           );
         },
       );
-
+    }
+    if (process.env.QUERYFLOW_QA_DISCOVERY === "1") {
       await t.test(
         "PostgreSQL profile edits and session password stay local",
         async () => {

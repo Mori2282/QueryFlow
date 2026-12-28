@@ -340,6 +340,62 @@ export interface ProfileVersion {
   revision: number;
 }
 
+export type ReadAvailability =
+  | "unavailable"
+  | "refresh"
+  | "select_key"
+  | "ready"
+  | "stale";
+
+export interface ReadConsent {
+  validation_id: string;
+  query_version: string;
+  canonical_version: string;
+  consent: boolean;
+}
+
+export interface ReadJob {
+  id: string;
+  outcome: ReadOutcome;
+  value: number | null;
+}
+
+export type ReadOutcome =
+  | "running"
+  | "value"
+  | "empty"
+  | "failed"
+  | "cancelled"
+  | "timeout"
+  | "stale";
+
+export interface ReadPreview {
+  validation_id: string;
+  query_version: string;
+  canonical_version: string;
+  canonical_sql: string;
+  scope_revision: string;
+  schema_name: string;
+  relation: string;
+  column: string;
+  expires_in_seconds: number;
+  timeout_seconds: number;
+  result_bytes: number;
+  rows: number;
+}
+
+export interface ReadScope {
+  scope_revision: string;
+}
+
+export interface ReadStatus {
+  catalog: CatalogStatus | null;
+  availability: ReadAvailability;
+  valid_until: string | null;
+  scope_revision: string | null;
+  profile_revision: number | null;
+}
+
 export type RelationDependency = "standalone" | "indirect" | "unknown";
 
 export type RelationKind = "table" | "view";

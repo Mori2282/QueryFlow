@@ -8,6 +8,7 @@ import {
   connectionKinds,
   connectionNames,
 } from "./connection-labels";
+import { ReadCheck } from "./ReadCheck";
 
 const accents = {
   postgresql: "postgres",
@@ -123,6 +124,13 @@ export function ConnectionProfiles({
                 >
                   {text.edit}
                 </Button>
+                {settings.kind === "sql_server" && onEdit && (
+                  <ReadCheck
+                    key={profile.revision}
+                    profile={profile}
+                    locale={locale}
+                  />
+                )}
               </li>
             );
           })}

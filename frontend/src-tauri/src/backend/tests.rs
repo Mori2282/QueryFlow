@@ -107,6 +107,32 @@ fn connection_probe_reads_a_nullable_snapshot_from_a_fixed_route() {
 }
 
 #[test]
+fn read_check_is_narrow_and_authenticated() {
+    let id = uuid::Uuid::new_v4();
+    let (port, worker) = server(
+        "200 OK",
+        r#"{"catalog":null,"availability":"unavailable","valid_until":null,"scope_revision":null,"profile_revision":null}"#,
+        Duration::ZERO,
+    );
+    let status = BackendClient::new(port, "test-token")
+        .unwrap()
+        .read_status(id)
+        .unwrap();
+    assert!(matches!(
+        status.availability,
+        contracts::ReadAvailability::Unavailable
+    ));
+    let headers = worker.join().unwrap().to_lowercase();
+    assert!(headers.starts_with(&format!(
+        "get /api/v1/connection-profiles/{id}/read-check http/1.1"
+    )));
+    assert!(headers.contains("authorization: bearer test-token"));
+    let extra = serde_json::json!({"scope_revision":id.to_string(),"sql":"SELECT 1"});
+    assert!(serde_json::from_value::<contracts::ReadScope>(extra).is_err());
+    assert!(profiles::profile_id("../catalog").is_err());
+}
+
+#[test]
 fn schema_catalog_uses_an_authorized_fixed_route() {
     let (port, worker) = server("200 OK", "null", Duration::ZERO);
     let id = Uuid::new_v4();

@@ -408,6 +408,32 @@ details[open] > .discovery-result-row > svg {
   color: var(--text-muted);
   font-size: var(--type-secondary);
 }
+.read-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  grid-column: 1 / -1;
+  gap: var(--space-2) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--type-secondary);
+  border-block-start: 1px solid var(--line);
+  padding: var(--space-2) var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
+.read-check .read-dialog {
+  inline-size: min(36rem, calc(100vw - 48px));
+}
+.read-dialog pre {
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--accent-wash);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.read-dialog .dialog-actions {
+  flex-wrap: wrap;
+}
 .connection-profile-list {
   display: grid;
   inline-size: 100%;

@@ -38,6 +38,7 @@ class _Prepared:
     snapshot: CatalogSnapshot
     query: VerifiedQuery = field(repr=False)
     expires: float
+    read_check: bool
 
 
 @dataclass
@@ -72,7 +73,12 @@ class QueryExecutor:
         self._jobs: dict[UUID, _Job] = {}
 
     def preview(
-        self, source: UUID, sql: str, limits: QueryLimits = QueryLimits()
+        self,
+        source: UUID,
+        sql: str,
+        limits: QueryLimits = QueryLimits(),
+        *,
+        read_check_snapshot: CatalogSnapshot | None = None,
     ) -> QueryPreview:
         with self._lock:
             self._ensure_open()
@@ -80,6 +86,8 @@ class QueryExecutor:
         if state is None:
             raise QueryFailure(QueryCode.STALE_SCOPE)
         snapshot, evidence = state
+        if read_check_snapshot is not None and snapshot is not read_check_snapshot:
+            raise QueryFailure(QueryCode.STALE_SCOPE)
         window = (
             self._catalog.window_for(snapshot)
             if snapshot.dialect is ConnectionKind.SQL_SERVER
@@ -114,6 +122,7 @@ class QueryExecutor:
                 limits=limits,
             ),
             expires,
+            read_check_snapshot is not None,
         )
         with self._lock:
             self._ensure_open()
@@ -132,12 +141,14 @@ class QueryExecutor:
             else max(0, int(expires - monotonic())),
         )
 
-    def start(self, confirmation: QueryConfirmation) -> QueryJob:
+    def start(
+        self, confirmation: QueryConfirmation, *, read_check: bool = False
+    ) -> QueryJob:
         with self._lock:
             self._ensure_open()
             self._prune()
             prepared = self._previews.get(confirmation.validation_id)
-            if prepared is None:
+            if prepared is None or prepared.read_check != read_check:
                 raise QueryFailure(QueryCode.PREVIEW_EXPIRED)
             info, query = prepared.validation, prepared.query
             if (
@@ -205,10 +216,19 @@ class QueryExecutor:
                 job.expires = monotonic() + RESULT_TTL
             return QueryJob(id=job.id, result=job.result)
 
-    def read(self, id: UUID) -> QueryJob | None:
+    def read(self, id: UUID, *, check_source: UUID | None = None) -> QueryJob | None:
         with self._lock:
             self._prune()
             job = self._jobs.get(id)
+            if (
+                job
+                and check_source is not None
+                and (
+                    not job.prepared.read_check
+                    or job.prepared.validation.source_id != check_source
+                )
+            ):
+                return None
             if (
                 job is not None
                 and job.result is not None
@@ -218,11 +238,17 @@ class QueryExecutor:
                     job.result = QueryResult(code=QueryCode.STALE_SCOPE)
             return QueryJob(id=id, result=job.result) if job else None
 
-    def cancel(self, id: UUID) -> QueryJob | None:
+    def cancel(self, id: UUID, *, check_source: UUID | None = None) -> QueryJob | None:
         with self._lock:
             self._prune()
             job = self._jobs.get(id)
-            if job is None:
+            if job is None or (
+                check_source is not None
+                and (
+                    not job.prepared.read_check
+                    or job.prepared.validation.source_id != check_source
+                )
+            ):
                 return None
             if job.result is None:
                 job.cancelled.set()

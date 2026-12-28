@@ -275,7 +275,6 @@ fn packaged_sidecar_preserves_protocol_and_owns_the_process_tree() {
                 &receiver,
                 Instant::now() + STARTUP_TIMEOUT,
             )
-            .ok()
             .expect("health stays available when storage is invalid");
         let status = client
             .get(format!("http://127.0.0.1:{port}/api/v1/settings"))

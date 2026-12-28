@@ -23,6 +23,11 @@
     "allow-get-schema-catalog",
     "allow-refresh-schema-catalog",
     "allow-cancel-schema-catalog",
-    "allow-update-schema-scope"
+    "allow-update-schema-scope",
+    "allow-get-read-status",
+    "allow-preview-read-check",
+    "allow-confirm-read-check",
+    "allow-get-read-check",
+    "allow-cancel-read-check"
   ]
 }

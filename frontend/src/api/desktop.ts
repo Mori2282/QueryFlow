@@ -18,6 +18,11 @@ import type {
   ProfileInput,
   ProfileUpdate,
   ProfileVersion,
+  ReadConsent,
+  ReadJob,
+  ReadPreview,
+  ReadScope,
+  ReadStatus,
   SettingsPatch,
   SystemInfo,
 } from "./contracts";
@@ -72,6 +77,26 @@ export function listConnectionProfiles(): Promise<ConnectionProfile[]> {
   return fromDesktop(() =>
     invoke<ConnectionProfile[]>("list_connection_profiles"),
   );
+}
+
+export function getReadStatus(id: string) {
+  return fromDesktop(() => invoke<ReadStatus>("get_read_status", { id }));
+}
+export function previewReadCheck(id: string, value: ReadScope) {
+  return fromDesktop(() =>
+    invoke<ReadPreview>("preview_read_check", { id, value }),
+  );
+}
+export function confirmReadCheck(id: string, value: ReadConsent) {
+  return fromDesktop(() =>
+    invoke<ReadJob>("confirm_read_check", { id, value }),
+  );
+}
+export function getReadCheck(id: string, job: string) {
+  return fromDesktop(() => invoke<ReadJob>("get_read_check", { id, job }));
+}
+export function cancelReadCheck(id: string, job: string) {
+  return fromDesktop(() => invoke<ReadJob>("cancel_read_check", { id, job }));
 }
 
 export function getSchemaCatalog(id: string) {

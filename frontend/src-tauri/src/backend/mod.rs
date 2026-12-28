@@ -1,6 +1,7 @@
 pub(crate) mod catalog;
 mod contracts;
 pub(crate) mod profiles;
+pub(crate) mod read_check;
 
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
